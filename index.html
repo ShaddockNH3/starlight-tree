@@ -39,10 +39,10 @@
   <video id="webcam" autoplay playsinline muted></video>
 
   <div id="info">
-    ✋ 手势说明：<br/>
-    • 拇指与食指距离 → 控制树的缩放 & 粒子/彩球爆散强度<br/>
-    • 手左右 / 上下移动 → 整棵树跟随手平移<br/>
-    （如果摄像头权限没开，只会看到自动播放动画）
+    ✋ Gesture Instructions：<br/>
+    • Distance between thumb and index finger → Controls tree scaling & particle/confetti burst intensity<br/>
+    • Moving your hand left/right or up/down → The entire tree moves with your hand<br/>
+    (If camera permissions are not enabled, you will only see the automatically playing animation)
   </div>
 
   <!-- Three.js -->
@@ -52,7 +52,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.3/hands.js"></script>
 
   <script>
-    // ========= 配置 =========
+    // ========= Configuration =========
     const CONFIG = {
       scene: {
         backgroundColor: 0x050c16
@@ -121,14 +121,14 @@
       },
       // ⭐ 实心星星：只有这一层
       starParticles: {
-        coreCount: 1500,      // 粒子数
-        radius: 1.0,          // 世界坐标半径
-        offsetY: 1.8,         // 相对树顶高度偏移
-        coreSize: 1.6         // 粒子大小
+        coreCount: 1500,      
+        radius: 1.0,          
+        offsetY: 1.8,         
+        coreSize: 1.6         
       }
     };
 
-    // ========= 全局 =========
+    // ========= Globle =========
     let scene, camera, renderer, clock;
     let treeGroup;
     let groundMesh;
@@ -148,7 +148,7 @@
     let basePos, explodeDir, explodeStrength, floatPhase;
     let groundBasePos, groundFloatPhase;
 
-    // 手势相关
+    // Gesture-related
     let videoElement = null;
     let hasHands = false;
     let currentZoom = 1.0, targetZoom = 1.0;
@@ -158,7 +158,7 @@
     let treeOffsetX = 0, treeOffsetY = 0;
     let videoW = 640, videoH = 480;
 
-    // 霓虹光晕纹理
+    // Neon glow texture
     let glowTexture = null;
 
     function getGlowTexture() {
@@ -183,7 +183,7 @@
       return glowTexture;
     }
 
-    // ========= Three 初始化 =========
+    // ========= Three initialization =========
     function initThree() {
       const canvas = document.getElementById('webgl');
       scene = new THREE.Scene();
@@ -240,7 +240,7 @@
       scene.add(spot);
     }
 
-    // ========= 地面 + 树干 + 星星 =========
+    // ========= Ground + Tree trunk + Stars =========
     function buildTreeCore() {
       const tc = CONFIG.treeCore;
 
@@ -261,7 +261,7 @@
       buildStarParticles();
     }
 
-    // ========= 树干粒子 =========
+    // ========= tree trunk particles =========
     function buildTrunkParticles() {
       const cfg = CONFIG.trunkParticles;
       const n = cfg.count;
@@ -327,7 +327,7 @@
       treeGroup.add(trunkPoints);
     }
 
-    // ========= 生成「在实心五角星内部随机采样」的函数 =========
+    // ========= Generate a function that performs "random sampling inside a solid pentagram". =========
     function createStarSampler(sizePx) {
       const canvas = document.createElement('canvas');
       canvas.width = sizePx;
@@ -361,16 +361,16 @@
 
       const imgData = ctx.getImageData(0, 0, sizePx, sizePx).data;
 
-      // 返回一个采样函数：给出 [-1,1]×[-1,1] 中的点，保证落在星形区域
+      // Returns a sampling function: given points in [-1,1]×[-1,1], it guarantees that the points fall within the star-shaped region.
       return function sample() {
         while (true) {
           const rx = Math.random() * 2 - 1;
           const ry = Math.random() * 2 - 1;
 
           const px = Math.floor((rx * 0.5 + 0.5) * (sizePx - 1));
-          const py = Math.floor((1 - (ry * 0.5 + 0.5)) * (sizePx - 1)); // y 轴反转到 canvas
+          const py = Math.floor((1 - (ry * 0.5 + 0.5)) * (sizePx - 1)); // The y-axis is reversed to canvas
 
-          const idx = (py * sizePx + px) * 4 + 3; // alpha 通道
+          const idx = (py * sizePx + px) * 4 + 3; // alpha aisel
           const alpha = imgData[idx];
           if (alpha > 128) {
             return { x: rx, y: ry };
@@ -379,7 +379,7 @@
       };
     }
 
-    // ========= 实心金色五角星粒子 =========
+    // ========= Solid gold five-pointed star particles =========
     function buildStarParticles() {
       const cfgTree = CONFIG.treeParticles;
       const cfg = CONFIG.starParticles;
@@ -404,7 +404,7 @@
       const coreCol = new Float32Array(coreN * 3);
 
       for (let i = 0; i < coreN; i++) {
-        const p = sampleStar();       // [-1,1] 里的点，保证在实心五角星内部
+        const p = sampleStar();       // The points within the interval [-1, 1] are guaranteed to be inside the solid five-pointed star.
         const x = p.x * worldR;
         const y = centerY + p.y * worldR;
         const z = 0;
@@ -457,7 +457,7 @@
       treeGroup.add(starGroup);
     }
 
-    // ========= 树身粒子 =========
+    // ========= Tree trunk particles =========
     function buildTreeParticles() {
       const cfg = CONFIG.treeParticles;
       const n = cfg.count;
@@ -527,7 +527,7 @@
       treeGroup.add(treeParticles);
     }
 
-    // ========= 地面雪环 =========
+    // ========= Ground snow ring =========
     function buildGroundSnow() {
       const cfg = CONFIG.groundSnow;
       const n = cfg.count;
@@ -582,11 +582,11 @@
       treeGroup.add(groundSnow);
     }
 
-    // ========= 霓虹彩球（进一步减密） =========
+    // ========= Neon-colored balls (further reduced density) =========
     function buildOrnaments() {
       const cfg = CONFIG.treeParticles;
       const colors = cfg.ornamentColors;
-      const ornamentCount = 28; // ★ 再减少
+      const ornamentCount = 28; 
 
       function pick(arr) {
         return arr[Math.floor(Math.random() * arr.length)];
@@ -607,7 +607,7 @@
         const hex = pick(colors);
         const col = new THREE.Color(hex);
 
-        const geo = new THREE.SphereGeometry(0.07, 24, 24); // 小一点
+        const geo = new THREE.SphereGeometry(0.07, 24, 24); 
         const mat = new THREE.MeshStandardMaterial({
           color: col,
           emissive: col,
@@ -643,7 +643,7 @@
       }
     }
 
-    // ========= 手势 =========
+    // ========= gesture =========
     function updateFromDistance(d) {
       const gd = CONFIG.gesture.distance;
       const gz = CONFIG.gesture.zoom;
@@ -677,7 +677,7 @@
 
     function initMediaPipe() {
       if (typeof Hands === 'undefined' || typeof Camera === 'undefined') {
-        console.warn('Hands 库未加载，跳过手势控制');
+        console.warn('Hands Library not loaded, skipping gesture control.');
         hasHands = false;
         return;
       }
@@ -707,7 +707,7 @@
       cam.start();
     }
 
-    // ========= 动画 =========
+    // ========= animate =========
     function animate() {
       requestAnimationFrame(animate);
       const t = clock.getElapsedTime();
@@ -727,7 +727,7 @@
       treeGroup.position.set(treeOffsetX, treeOffsetY, 0);
       treeGroup.scale.set(currentZoom, currentZoom, currentZoom);
 
-      // 树干
+      // trunk
       if (trunkPoints) {
         const posAttr = trunkGeom.getAttribute('position');
         const arr = posAttr.array;
@@ -757,7 +757,7 @@
         posAttr.needsUpdate = true;
       }
 
-      // 树身粒子
+      // Tree trunk particles
       if (treeParticles) {
         const posAttr = treeParticleGeom.getAttribute('position');
         const arr = posAttr.array;
@@ -787,7 +787,7 @@
         posAttr.needsUpdate = true;
       }
 
-      // 彩色小球
+      // ornament ball
       ornamentData.forEach(d => {
         const dist = d.strength * explodeFactor;
         const wobble = 0.07 * Math.sin(t * 2.0 + d.phase);
@@ -799,7 +799,7 @@
         );
       });
 
-      // 地面雪花
+      // Snowflakes on the ground
       if (groundSnow) {
         const posAttr = groundSnowGeom.getAttribute('position');
         const arr = posAttr.array;
@@ -825,7 +825,7 @@
         posAttr.needsUpdate = true;
       }
 
-      // 金色五角星（实心）
+      // Gold five-pointed star (solid)
       if (starCorePoints) {
         const posAttr = starCoreGeom.getAttribute('position');
         const arr = posAttr.array;
@@ -872,11 +872,11 @@
       renderer.setSize(w, h);
     }
 
-    // ========= 启动 =========
+    // ========= Start up =========
     (function main() {
       initThree();
       try { initMediaPipe(); } catch (e) {
-        console.warn('初始化 MediaPipe 失败：', e);
+        console.warn('MediaPipe initialization failed.：', e);
       }
       animate();
     })();
