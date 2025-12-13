@@ -51,5 +51,5 @@ For this repo it will be:
 	•	Vanilla HTML + CSS + JavaScript (single index.html file)
 
 # License
-
+This project is licensed under the **MIT License** – see the [MIT LICENSES] file for details.
 MIT – feel free to fork, modify, and use it in your own holiday projects. 🎁
