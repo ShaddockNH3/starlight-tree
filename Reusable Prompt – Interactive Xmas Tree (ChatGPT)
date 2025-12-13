@@ -1,0 +1,195 @@
+You are a senior creative WebGL/Three.js engineer.
+
+Goal  
+Generate a single-file HTML page (`index.html`) that I can push directly to a GitHub repository and host on GitHub Pages.  
+The page should display an interactive, gesture-controlled particle Christmas tree.
+
+❗ Output rules  
+1. Output ONLY a complete HTML document inside one code block: `<!DOCTYPE html> ... </html>`.  
+2. Use plain JavaScript in a `<script>` tag, no build tools, bundlers, frameworks, or separate files.  
+3. Load libraries ONLY via CDN:
+   - three.js v0.159.0
+   - MediaPipe Hands v0.3 (`camera_utils.js`, `hands.js`)
+4. The page must work as a static file (local `index.html` or GitHub Pages) with no build step.
+
+Page structure  
+- A `<canvas id="webgl"></canvas>` for Three.js rendering.  
+- A `<video id="webcam" autoplay playsinline muted></video>` for MediaPipe input (hidden with CSS).  
+- A fixed-position info block in the bottom-left corner (`#info`) explaining gestures, text can be in Chinese but the code comments are in English:
+  - “Thumb–index distance → controls tree scale & particle/ornament explosion strength”
+  - “Move hand left/right/up/down → moves the entire tree”
+  - “If webcam is disabled, an automatic idle animation plays”
+
+Layout & styling  
+- `html, body`:
+  - `margin: 0; padding: 0;`
+  - `overflow: hidden;`
+  - `background: #050c16;`
+  - `width: 100%; height: 100%;`
+- `#webgl`:
+  - `display: block; width: 100vw; height: 100vh;`
+- `#webcam`: `display: none;`
+- `#info`:
+  - `position: fixed; left: 10px; bottom: 10px;`
+  - white text, system UI font, small size, slightly transparent.
+
+Three.js scene configuration  
+- Scene background color: `0x050c16`.  
+- PerspectiveCamera:
+  - `fov: 40`, `near: 0.1`, `far: 60`
+  - position `(0, 3, 12)`
+  - tilt slightly downward: about `-10°` on X.  
+- Lighting:
+  - HemisphereLight:
+    - sky: `0xa0c8ff`
+    - ground: `0x101018`
+    - intensity: `0.9`
+  - SpotLight:
+    - color: `0xffffff`
+    - intensity: `2.8`
+    - position: `(0, 8, 6)`
+    - angle ≈ `45°`
+    - enable shadows.
+
+Config object  
+At the top of the script, create a single `CONFIG` object holding all tunable parameters, with structure like:
+
+- `CONFIG.scene.backgroundColor`
+- `CONFIG.camera.{fov, near, far, position:{x,y,z}, rotXdeg}`
+- `CONFIG.lights.hemi / CONFIG.lights.spot`
+- `CONFIG.gesture.{distance, zoom, explode, follow}`
+- `CONFIG.treeCore.ground`
+- `CONFIG.treeParticles`
+- `CONFIG.trunkParticles`
+- `CONFIG.groundSnow`
+- `CONFIG.starParticles`
+
+Use values similar to (you can tweak but keep structure):
+
+- `scene: { backgroundColor: 0x050c16 }`
+- `camera: { fov: 40, near: 0.1, far: 60, position: { x: 0, y: 3, z: 12 }, rotXdeg: -10 }`
+- `lights: { hemi: { sky: 0xa0c8ff, ground: 0x101018, intensity: 0.9 }, spot: { color: 0xffffff, intensity: 2.8, position: { x: 0, y: 8, z: 6 }, angleDeg: 45 } }`
+- `gesture: { distance: { min: 40, max: 220 }, zoom: { min: 0.7, max: 1.6, smooth: 0.25, easePower: 0.6 }, explode: { smooth: 0.2, easePower: 1.2 }, follow: { rangeX: 1.5, rangeY: 0.8, smooth: 0.25 } }`
+- `treeCore.ground: { radius: 4.2, color: 0x93a9c0, opacity: 0.12 }`
+- `treeParticles` (cone of glittering snow-like particles):
+  - `count: 3600`, `size: 2.2`
+  - `leafColors: [0x7bc6ff, 0x5aa6ff, 0x8fd1ff]`
+  - `ornamentColors: [0xff4b81, 0xffc857, 0x4deeea, 0xffffa1, 0xc792ea, 0xff9a00]`
+  - `ornamentRatio: 0.12`
+  - `yMin: 0.7`, `yMax: 5.3`
+  - `baseRadius: 2.2`, `topRadius: 0.25`
+  - `radialNoise: 0.24`
+  - `floatAmp: 0.20`, `floatSpeed: 1.5`
+  - `explodeMin: 1.0`, `explodeMax: 2.4`
+- `trunkParticles` (particle cylinder trunk):
+  - `count: 420`, `yMin: 0.05`, `yMax: 1.4`, `radius: 0.24`, `floatAmp: 0.06`, `floatSpeed: 2.0`
+- `groundSnow` (ring of small snow particles near the ground):
+  - `count: 2400`, `innerRadius: 1.8`, `outerRadius: 3.6`, `y: 0.08`, `floatAmp: 0.1`, `floatSpeed: 1.4`, `size: 2.0`
+- `starParticles` (solid golden star at the top):
+  - `coreCount: 1500`, `radius: 1.0`, `offsetY: 1.8`, `coreSize: 1.6`
+
+Code organization  
+Use separate functions:
+
+- `initThree()` – set up renderer, scene, camera, lights, main `treeGroup`, call builders.  
+- `addLights()` – add Hemisphere + Spot lights.  
+- `buildTreeCore()` – create ground disk mesh, then call `buildTrunkParticles()` and `buildStarParticles()`.  
+- `buildTrunkParticles()` – create a particle cylinder for the trunk using `THREE.Points`.  
+- `buildStarParticles()` – create a solid golden 5-point star made of particles (see details below).  
+- `buildTreeParticles()` – create the main conical particle cloud for the tree.  
+- `buildGroundSnow()` – create a ring (donut) of snow particles around the tree.  
+- `buildOrnaments()` – create glowing colored ball ornaments.  
+- `initMediaPipe()`, `onHandsResults()`, `updateFromDistance()` – for gesture control.  
+- `animate()` – main render loop with updates.  
+- `onResize()` – resize handler.
+
+Visual design details  
+
+Tree body  
+- Use `THREE.Points` and `BufferGeometry` for the cone.  
+- Sample base positions on a noisy cone surface, then store:
+  - `basePos`, `explodeDir`, `explodeStrength`, `floatPhase`.  
+- In `animate()`, compute:
+  - explosion offset (`explodeDir * explodeStrength * explodeFactor`)  
+  - small sinusoidal floating offsets in x/y based on `floatAmp`, `floatSpeed`, `floatPhase`.  
+- Also slightly bias particles sideways when explodeFactor is high, using hand X to add a subtle swirl.
+
+Trunk  
+- Also `THREE.Points`, but in a narrow cylinder.  
+- Visually connect:
+  - upper end to bottom of tree cone  
+  - lower end into the inner snow ring (no visual hole).  
+
+Ground snow  
+- `THREE.Points` forming a ring between `innerRadius` and `outerRadius`.  
+- Slight bobbing in Y with random phases; radius can gently expand with explodeFactor to feel more dynamic.  
+- Add a dark `CircleGeometry` ground disk with low opacity as a base.
+
+Glowing ornaments  
+- Use a small `SphereGeometry` for the solid center (e.g., radius ~0.07).  
+- Use a shared glow texture generated once via Canvas2D:
+  - radial gradient white → transparent.  
+  - convert to `THREE.CanvasTexture`.  
+- For each ornament create:
+  - `MeshStandardMaterial` with strong emissive color.  
+  - `Sprite` with `SpriteMaterial` using the glow texture, same color, additive blending, slightly larger scale than the sphere.  
+- Scatter ~25–30 ornaments over the cone surface, at mid heights, not too dense.
+
+Top star (solid golden star)  
+- Implement helper `createStarSampler(sizePx)`:
+  - Create a 2D canvas.  
+  - Draw a *filled five-pointed star* (no hole) centered in the canvas (outer + inner radius).  
+  - Fill it white and read pixels via `getImageData`.  
+  - Return a function `sample()` that:
+    - repeatedly samples random (x,y) in [-1,1]×[-1,1],  
+    - maps to pixel coordinates,  
+    - accepts the sample only if the alpha channel from `getImageData` is above a threshold,  
+    - returns the (x,y) for accepted points.  
+- In `buildStarParticles()`:
+  - Use this sampler to generate `coreCount` particle positions inside the filled star area.  
+  - Map them to world coordinates around a center just above the tree top (`y = CONFIG.treeParticles.yMax + offsetY`).
+  - Use 2–3 slightly different golden colors (e.g., `0xfff7d1`, `0xffe7a3`, `0xffcf6f`).  
+  - Create `THREE.Points` with:
+    - `PointsMaterial` (additive blending, transparent, no depthWrite, vertexColors, size = `coreSize`).  
+  - Do **not** create any outer ring for the star: only the solid star itself.  
+- In `animate()`:
+  - Slight pulsating via scale (`1 + 0.07 * sin(...)`) and small vertical jitter.  
+  - Keep star attached to the tree transformation (same `treeGroup` scale/offset).  
+  - Call `starGroup.lookAt(camera.position)` so the star always faces the camera.
+
+Gesture control (MediaPipe Hands)  
+- Use `Hands` with:
+  - `maxNumHands: 1`, `modelComplexity: 1`, `minDetectionConfidence: 0.5`, `minTrackingConfidence: 0.5`.  
+- In `onHandsResults(results)`:
+  - If no hand → set `handPresent = false`, slowly decay `targetExplode` to 0, `targetZoom` → 1.  
+  - If hand exists:
+    - Use landmark 9 as hand center; set `handX = center.x`, `handY = center.y`.  
+    - Use thumb tip (4) and index tip (8) distance (in pixels) to compute `updateFromDistance(distance)`:
+      - normalize into [0,1] using `gesture.distance.min/max`.  
+      - map to zoom range `[gesture.zoom.min, gesture.zoom.max]`, with easing (`pow` of `easePower`).  
+      - set `targetExplode` as a powered function of that same normalized value.  
+- In `animate()`:
+  - Smoothly interpolate current zoom & explode factor:
+    - `currentZoom += smooth * (targetZoom - currentZoom)`  
+    - `explodeFactor += smooth * (targetExplode - explodeFactor)`  
+  - Map `handX, handY` to `treeOffsetX, treeOffsetY` using `gesture.follow` ranges and smoothing.
+
+Animation loop  
+- Use `THREE.Clock` for elapsed time.  
+- `requestAnimationFrame(animate)` loop.  
+- Each frame:
+  - Update global factors (`currentZoom`, `explodeFactor`, offsets).  
+  - Update trunk, tree particles, ornaments, ground snow, and star based on stored base positions and sinusoidal phases.  
+  - Render scene.
+
+Robustness  
+- Wrap MediaPipe init in `try/catch`; if it fails, log a warning and just run the auto animation (no gestures).  
+- Add a `resize` listener and update camera aspect & renderer size.  
+- Do not rely on module imports or bundlers; everything must be usable from a single HTML file.
+
+Comments & readability  
+- Add short English comments at the start of each major section (config, globals, init, tree core, ornaments, gestures, animation).  
+- Use clear, descriptive variable names.
+
+Finally  
+Output ONLY the final HTML file inside a single ```html code block, with no explanation text before or after.
