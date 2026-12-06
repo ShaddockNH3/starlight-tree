@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, Mic, MicOff, Upload } from 'lucide-vue-next';
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
+import { clampPopoverLeft, usePopoverDismiss } from '../composables/useFloatingPopover';
 import type { AudioSourceMode } from '../input/AudioReactive';
 
 const props = defineProps<{
@@ -30,12 +31,6 @@ watch(
   }
 );
 
-function getBoundedLeft(width: number): number {
-  if (typeof window === 'undefined') return 12;
-  const target = props.anchorRect?.left ?? 12;
-  return Math.max(12, Math.min(window.innerWidth - width - 12, target));
-}
-
 function submitText() {
   const trimmed = draftText.value.trim().slice(0, 14) || '2026';
   draftText.value = trimmed;
@@ -55,27 +50,10 @@ function handleFileChange(e: Event) {
   input.value = '';
 }
 
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && (props.textOpen || props.audioOpen)) {
-    emit('close');
-  }
-}
-
-function handleDocClick() {
-  if (props.textOpen || props.audioOpen) {
-    emit('close');
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleKeydown);
-  window.addEventListener('click', handleDocClick);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleKeydown);
-  window.removeEventListener('click', handleDocClick);
-});
+usePopoverDismiss(
+  () => props.textOpen || props.audioOpen,
+  () => emit('close')
+);
 </script>
 
 <template>
@@ -85,7 +63,7 @@ onBeforeUnmount(() => {
       v-if="textOpen && anchorRect"
       class="fixed z-50 w-60 hud-glass rounded-2xl p-2.5 shadow-2xl space-y-2 text-xs"
       :style="{
-        left: `${getBoundedLeft(240)}px`,
+        left: `${clampPopoverLeft(anchorRect.left, 240)}px`,
         bottom: `${anchorRect.bottom}px`
       }"
       @click.stop
@@ -128,7 +106,7 @@ onBeforeUnmount(() => {
       v-if="audioOpen && anchorRect"
       class="fixed z-50 w-56 hud-glass rounded-2xl p-1.5 shadow-2xl space-y-1 text-xs"
       :style="{
-        left: `${getBoundedLeft(224)}px`,
+        left: `${clampPopoverLeft(anchorRect.left, 224)}px`,
         bottom: `${anchorRect.bottom}px`
       }"
       @click.stop

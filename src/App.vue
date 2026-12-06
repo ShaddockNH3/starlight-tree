@@ -3,6 +3,7 @@ import {
   Camera,
   CameraOff,
   ChevronDown,
+  ChevronUp,
   Crosshair,
   Github,
   Heart,
@@ -122,6 +123,7 @@ const recording = ref(false);
 const noticeMessage = ref<string | null>(null);
 const webglError = ref<string | null>(null);
 const pipCollapsed = ref(false);
+const dockCollapsed = ref(false);
 
 let sceneApp: SceneApp | null = null;
 let handTracker: HandTracker | null = null;
@@ -212,6 +214,15 @@ function closeAllPopovers() {
   customMenuOpen.value = false;
   textMenuOpen.value = false;
   audioMenuOpen.value = false;
+}
+
+function collapseDock() {
+  closeAllPopovers();
+  dockCollapsed.value = true;
+}
+
+function expandDock() {
+  dockCollapsed.value = false;
 }
 
 function dismissOnboarding() {
@@ -730,9 +741,22 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <!-- 4. 底部控制坞 -->
+    <!-- 4. 底部控制坞（可点击向下收起） -->
     <footer class="fixed bottom-3 inset-x-0 z-20 px-2 sm:px-3 flex justify-center pointer-events-none">
+      <button
+        v-if="dockCollapsed"
+        type="button"
+        title="展开控制栏"
+        aria-label="展开控制栏"
+        class="hud-glass hover:bg-white/15 text-slate-200 hover:text-white text-xs px-3 py-1.5 rounded-full flex items-center gap-1 transition cursor-pointer pointer-events-auto shadow-lg"
+        @click="expandDock"
+      >
+        <ChevronUp class="w-3.5 h-3.5" />
+        <span>控制栏</span>
+      </button>
+
       <div
+        v-else
         ref="dockRef"
         class="hud-glass rounded-2xl px-1.5 py-1.5 sm:px-2 flex items-center gap-0.5 sm:gap-1.5 max-w-full overflow-x-auto no-scrollbar pointer-events-auto"
       >
@@ -871,6 +895,18 @@ onBeforeUnmount(() => {
           <MicOff v-else-if="audioMode === 'mic'" class="w-3.5 h-3.5" />
           <Mic v-else class="w-3.5 h-3.5" />
           <span class="hidden sm:inline">律动</span>
+        </button>
+
+        <div class="w-px h-4 bg-white/15 shrink-0" />
+
+        <button
+          type="button"
+          title="收起控制栏"
+          aria-label="收起控制栏"
+          class="text-xs px-1.5 py-1.5 rounded-xl text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer shrink-0 flex items-center justify-center"
+          @click="collapseDock"
+        >
+          <ChevronDown class="w-3.5 h-3.5" />
         </button>
       </div>
     </footer>

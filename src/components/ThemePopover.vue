@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, Palette, Share2 } from 'lucide-vue-next';
-import { onBeforeUnmount, onMounted } from 'vue';
+import { clampPopoverLeft, usePopoverDismiss } from '../composables/useFloatingPopover';
 import { TREE_THEMES, type ThemeId, type TreeTheme } from '../config/themes';
 
 const props = defineProps<{
@@ -21,31 +21,10 @@ const themes = Object.values(TREE_THEMES) as Array<
   TreeTheme & { id: Exclude<ThemeId, 'custom'> }
 >;
 
-function getMaxLeft(): number {
-  return typeof window !== 'undefined' ? window.innerWidth - 204 : 120;
-}
-
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.open) {
-    emit('close');
-  }
-}
-
-function handleDocClick() {
-  if (props.open) {
-    emit('close');
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleKeydown);
-  window.addEventListener('click', handleDocClick);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleKeydown);
-  window.removeEventListener('click', handleDocClick);
-});
+usePopoverDismiss(
+  () => props.open,
+  () => emit('close')
+);
 </script>
 
 <template>
@@ -54,7 +33,7 @@ onBeforeUnmount(() => {
       v-if="open && anchorRect"
       class="fixed z-50 w-48 hud-glass rounded-2xl p-1.5 shadow-2xl space-y-1 text-xs"
       :style="{
-        left: `${Math.max(12, Math.min(getMaxLeft(), anchorRect.left))}px`,
+        left: `${clampPopoverLeft(anchorRect.left, 192)}px`,
         bottom: `${anchorRect.bottom}px`
       }"
       @click.stop

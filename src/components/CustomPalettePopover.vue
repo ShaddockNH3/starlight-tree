@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Dices, X } from 'lucide-vue-next';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
+import { clampPopoverLeft, usePopoverDismiss } from '../composables/useFloatingPopover';
 import type { CustomPaletteInput } from '../config/themes';
 
 type ColorField = 'leafHex' | 'coreHex' | 'ornamentHex' | 'beaconHex' | 'skyHex';
@@ -174,34 +175,10 @@ function randomizePalette() {
   });
 }
 
-function getBoundedLeft(): number {
-  if (typeof window === 'undefined') return 12;
-  const width = 286;
-  const target = props.anchorRect?.left ?? 12;
-  return Math.max(12, Math.min(window.innerWidth - width - 12, target));
-}
-
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.open) {
-    emit('close');
-  }
-}
-
-function handleDocClick() {
-  if (props.open) {
-    emit('close');
-  }
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', handleKeydown);
-  window.addEventListener('click', handleDocClick);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', handleKeydown);
-  window.removeEventListener('click', handleDocClick);
-});
+usePopoverDismiss(
+  () => props.open,
+  () => emit('close')
+);
 </script>
 
 <template>
@@ -210,7 +187,7 @@ onBeforeUnmount(() => {
       v-if="open && anchorRect"
       class="fixed z-50 w-[286px] hud-glass rounded-2xl p-3 shadow-2xl space-y-2.5 text-xs text-slate-200"
       :style="{
-        left: `${getBoundedLeft()}px`,
+        left: `${clampPopoverLeft(anchorRect.left, 286)}px`,
         bottom: `${anchorRect.bottom}px`
       }"
       @click.stop
