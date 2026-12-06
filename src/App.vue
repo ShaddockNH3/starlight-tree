@@ -76,7 +76,7 @@ function readInitialParams(): {
   };
 
   const validThemes: ThemeId[] = ['ice', 'gold', 'aurora', 'sakura', 'custom'];
-  const theme: ThemeId = rawTheme && validThemes.includes(rawTheme) ? rawTheme : 'ice';
+  const theme: ThemeId = rawTheme && validThemes.includes(rawTheme) ? rawTheme : 'gold';
   const validShapes: BeaconShape[] = ['star', 'heart', 'snow', 'text'];
   const shape: BeaconShape = rawShape && validShapes.includes(rawShape) ? rawShape : 'star';
   const text = rawText ? rawText.trim().slice(0, 14) || '2026' : '2026';

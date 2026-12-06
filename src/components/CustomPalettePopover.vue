@@ -53,21 +53,44 @@ const SKY_SWATCHES = [
 ];
 
 const activeField = ref<ColorField>('leafHex');
+const sliderMode = ref<'hsl' | 'rgb'>('hsl');
 
 const activeHex = computed(() => props.palette[activeField.value]);
-const activeHsl = computed(() => hexToHsl(activeHex.value));
+const activeRgb = computed(() => hexToRgb(activeHex.value));
+const activeHsl = computed(() => rgbToHsl(activeRgb.value));
 const swatchList = computed(() =>
   activeField.value === 'skyHex' ? SKY_SWATCHES : BRIGHT_SWATCHES
 );
 
-function hexToHsl(hex: string): { h: number; s: number; l: number } {
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const clean = hex.replace('#', '');
-  const r = Number.parseInt(clean.slice(0, 2), 16) / 255 || 0;
-  const g = Number.parseInt(clean.slice(2, 4), 16) / 255 || 0;
-  const b = Number.parseInt(clean.slice(4, 6), 16) / 255 || 0;
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return { r: 123, g: 198, b: 255 };
+  return {
+    r: Number.parseInt(clean.slice(0, 2), 16),
+    g: Number.parseInt(clean.slice(2, 4), 16),
+    b: Number.parseInt(clean.slice(4, 6), 16)
+  };
+}
 
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
+function rgbToHex(r: number, g: number, b: number): string {
+  const toHex = (v: number) =>
+    Math.max(0, Math.min(255, Math.round(v)))
+      .toString(16)
+      .padStart(2, '0');
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+function rgbToHsl({ r, g, b }: { r: number; g: number; b: number }): {
+  h: number;
+  s: number;
+  l: number;
+} {
+  const nr = r / 255;
+  const ng = g / 255;
+  const nb = b / 255;
+
+  const max = Math.max(nr, ng, nb);
+  const min = Math.min(nr, ng, nb);
   let h = 0;
   let s = 0;
   const l = (max + min) / 2;
@@ -75,9 +98,9 @@ function hexToHsl(hex: string): { h: number; s: number; l: number } {
   if (max !== min) {
     const d = max - min;
     s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
+    if (max === nr) h = (ng - nb) / d + (ng < nb ? 6 : 0);
+    else if (max === ng) h = (nb - nr) / d + 2;
+    else h = (nr - ng) / d + 4;
     h /= 6;
   }
   return {
@@ -88,7 +111,7 @@ function hexToHsl(hex: string): { h: number; s: number; l: number } {
 }
 
 function hslToHex(hDeg: number, sPct: number, lPct: number): string {
-  const h = ((hDeg % 360) + 360) % 360 / 360;
+  const h = (((hDeg % 360) + 360) % 360) / 360;
   const s = Math.max(0, Math.min(1, sPct / 100));
   const l = Math.max(0, Math.min(1, lPct / 100));
   const f = (n: number) => {
@@ -109,13 +132,30 @@ function updateField<K extends keyof CustomPaletteInput>(key: K, val: CustomPale
 function updateHue(hueDeg: number) {
   const { s, l } = activeHsl.value;
   const nextSat = Math.max(45, s);
-  const nextLight = activeField.value === 'skyHex' ? Math.min(24, Math.max(6, l)) : Math.max(35, Math.min(85, l));
+  const nextLight =
+    activeField.value === 'skyHex'
+      ? Math.min(24, Math.max(6, l))
+      : Math.max(35, Math.min(85, l));
   updateField(activeField.value, hslToHex(hueDeg, nextSat, nextLight));
 }
 
 function updateLightness(lightPct: number) {
   const { h, s } = activeHsl.value;
   updateField(activeField.value, hslToHex(h, Math.max(30, s), lightPct));
+}
+
+function updateRgbChannel(channel: 'r' | 'g' | 'b', val: number) {
+  const next = { ...activeRgb.value, [channel]: val };
+  updateField(activeField.value, rgbToHex(next.r, next.g, next.b));
+}
+
+function handleHexInput(raw: string) {
+  const cleaned = raw.trim().replace(/[^0-9a-fA-F#]/g, '');
+  if (/^#[0-9a-fA-F]{6}$/.test(cleaned)) {
+    updateField(activeField.value, cleaned.toLowerCase());
+  } else if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    updateField(activeField.value, `#${cleaned.toLowerCase()}`);
+  }
 }
 
 function randomizePalette() {
@@ -220,11 +260,36 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <!-- 2. 可视化色块调色盘 -->
+      <!-- 2. 可视化色块 + 色相 / RGB 调色盘 -->
       <div class="hud-chip rounded-xl p-2 space-y-2">
-        <div class="flex items-center justify-between text-slate-300">
-          <span>色板快选</span>
-          <span class="font-mono text-sky-300 uppercase">{{ activeHex }}</span>
+        <div class="flex items-center justify-between gap-2">
+          <div class="inline-flex rounded-lg bg-white/8 p-0.5 text-xs">
+            <button
+              type="button"
+              class="px-2 py-0.5 rounded-md transition cursor-pointer"
+              :class="sliderMode === 'hsl' ? 'bg-white/20 text-white font-semibold' : 'text-slate-300'"
+              @click="sliderMode = 'hsl'"
+            >
+              色相
+            </button>
+            <button
+              type="button"
+              class="px-2 py-0.5 rounded-md transition cursor-pointer"
+              :class="sliderMode === 'rgb' ? 'bg-white/20 text-white font-semibold' : 'text-slate-300'"
+              @click="sliderMode = 'rgb'"
+            >
+              RGB
+            </button>
+          </div>
+
+          <input
+            type="text"
+            :value="activeHex.toUpperCase()"
+            maxlength="7"
+            aria-label="十六进制色号"
+            class="w-20 bg-white/10 border border-white/15 rounded-lg px-2 py-0.5 font-mono text-sky-300 text-right uppercase focus:outline-none focus:border-sky-400"
+            @change="handleHexInput(($event.target as HTMLInputElement).value)"
+          />
         </div>
 
         <div class="grid grid-cols-7 gap-1.5">
@@ -244,38 +309,81 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <!-- 彩虹色相滑条 -->
-        <div class="space-y-1 pt-0.5">
-          <div class="flex items-center justify-between text-slate-400">
-            <span>色相</span>
-            <span class="font-mono">{{ activeHsl.h }}°</span>
+        <!-- 色相 + 明度模式 -->
+        <template v-if="sliderMode === 'hsl'">
+          <div class="space-y-1 pt-0.5">
+            <div class="flex items-center justify-between text-slate-400">
+              <span>色相</span>
+              <span class="font-mono">{{ activeHsl.h }}°</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="359"
+              :value="activeHsl.h"
+              class="w-full h-2 rounded-full appearance-none cursor-pointer"
+              style="background: linear-gradient(90deg, #ff3b30, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55, #ff3b30);"
+              @input="updateHue(Number(($event.target as HTMLInputElement).value))"
+            />
           </div>
-          <input
-            type="range"
-            min="0"
-            max="359"
-            :value="activeHsl.h"
-            class="w-full h-2 rounded-full appearance-none cursor-pointer"
-            style="background: linear-gradient(90deg, #ff3b30, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55, #ff3b30);"
-            @input="updateHue(Number(($event.target as HTMLInputElement).value))"
-          />
-        </div>
 
-        <!-- 明暗滑条 -->
-        <div class="space-y-1">
-          <div class="flex items-center justify-between text-slate-400">
-            <span>明度</span>
-            <span class="font-mono">{{ activeHsl.l }}%</span>
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-slate-400">
+              <span>明度</span>
+              <span class="font-mono">{{ activeHsl.l }}%</span>
+            </div>
+            <input
+              type="range"
+              :min="activeField === 'skyHex' ? 4 : 25"
+              :max="activeField === 'skyHex' ? 28 : 92"
+              :value="activeHsl.l"
+              class="w-full accent-sky-400 cursor-pointer"
+              @input="updateLightness(Number(($event.target as HTMLInputElement).value))"
+            />
           </div>
-          <input
-            type="range"
-            :min="activeField === 'skyHex' ? 4 : 25"
-            :max="activeField === 'skyHex' ? 28 : 92"
-            :value="activeHsl.l"
-            class="w-full accent-sky-400 cursor-pointer"
-            @input="updateLightness(Number(($event.target as HTMLInputElement).value))"
-          />
-        </div>
+        </template>
+
+        <!-- RGB 三通道模式 -->
+        <template v-else>
+          <div class="space-y-1.5 pt-0.5">
+            <label class="flex items-center gap-2">
+              <span class="w-4 font-mono text-rose-300">R</span>
+              <input
+                type="range"
+                min="0"
+                max="255"
+                :value="activeRgb.r"
+                class="flex-1 accent-rose-400 cursor-pointer"
+                @input="updateRgbChannel('r', Number(($event.target as HTMLInputElement).value))"
+              />
+              <span class="w-7 text-right font-mono text-slate-300">{{ activeRgb.r }}</span>
+            </label>
+            <label class="flex items-center gap-2">
+              <span class="w-4 font-mono text-emerald-300">G</span>
+              <input
+                type="range"
+                min="0"
+                max="255"
+                :value="activeRgb.g"
+                class="flex-1 accent-emerald-400 cursor-pointer"
+                @input="updateRgbChannel('g', Number(($event.target as HTMLInputElement).value))"
+              />
+              <span class="w-7 text-right font-mono text-slate-300">{{ activeRgb.g }}</span>
+            </label>
+            <label class="flex items-center gap-2">
+              <span class="w-4 font-mono text-sky-300">B</span>
+              <input
+                type="range"
+                min="0"
+                max="255"
+                :value="activeRgb.b"
+                class="flex-1 accent-sky-400 cursor-pointer"
+                @input="updateRgbChannel('b', Number(($event.target as HTMLInputElement).value))"
+              />
+              <span class="w-7 text-right font-mono text-slate-300">{{ activeRgb.b }}</span>
+            </label>
+          </div>
+        </template>
       </div>
 
       <!-- 3. 朦胧光晕强度 -->
