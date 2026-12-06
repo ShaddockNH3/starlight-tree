@@ -362,7 +362,8 @@ export function createBeaconLayer(
   customText = '2026'
 ): ParticleLayer {
   const cfg = SCENE_CONFIG.tree;
-  const n = cfg.beaconCount;
+  const isText = shape === 'text';
+  const n = isText ? 3800 : cfg.beaconCount;
   const sampled = sampleShapeMask(shape, n, customText);
 
   const pos = new Float32Array(n * 3);
@@ -374,15 +375,15 @@ export function createBeaconLayer(
   const tmpDir = new THREE.Vector3();
   const tmpColor = new THREE.Color();
 
-  const scaleX = shape === 'text' ? cfg.beaconRadius * 1.75 : cfg.beaconRadius;
-  const scaleY = shape === 'text' ? cfg.beaconRadius * 0.65 : cfg.beaconRadius;
+  const scaleX = isText ? cfg.beaconRadius * 2.05 : cfg.beaconRadius;
+  const scaleY = isText ? cfg.beaconRadius * 0.6 : cfg.beaconRadius;
 
   for (let i = 0; i < n; i++) {
     const p = sampled[i];
     // Centered at (0, 0, 0) in local beaconGroup space for accurate billboard lookAt & scale pivot
     const x = p.x * scaleX;
     const y = p.y * scaleY;
-    const z = (Math.random() - 0.5) * 0.08;
+    const z = isText ? (Math.random() - 0.5) * 0.02 : (Math.random() - 0.5) * 0.08;
 
     const i3 = i * 3;
     pos[i3] = x;
@@ -396,7 +397,7 @@ export function createBeaconLayer(
 
     strength[i] = 0.3 + Math.random() * 0.55;
     phase[i] = Math.random() * Math.PI * 2;
-    sizes[i] = 0.8 + Math.random() * 0.55;
+    sizes[i] = isText ? 0.72 + Math.random() * 0.28 : 0.8 + Math.random() * 0.55;
 
     tmpColor.setHex(pickRandom(theme.beaconColors));
     col[i3] = tmpColor.r;
@@ -406,11 +407,11 @@ export function createBeaconLayer(
 
   const geom = createGeometryWithAttributes(pos, col, dir, strength, phase, sizes);
   const mat = createParticleMaterial({
-    baseSize: 2.5,
-    floatAmp: 0.025,
+    baseSize: isText ? 1.72 : 2.5,
+    floatAmp: isText ? 0.007 : 0.025,
     floatSpeed: 2.2,
     driftScale: 0.5,
-    swirl: 0.25,
+    swirl: isText ? 0.12 : 0.25,
     pixelRatio
   });
   const points = new THREE.Points(geom, mat);

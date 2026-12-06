@@ -87,11 +87,17 @@ function drawSnowflake(ctx: CanvasRenderingContext2D, size: number): void {
 
 function drawTextMask(ctx: CanvasRenderingContext2D, width: number, height: number, text: string): void {
   const clean = text.trim().slice(0, 14) || '2026';
-  let fontSize = Math.round(height * 0.62);
+  let fontSize = Math.round(height * 0.56);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  while (fontSize > 24) {
+  // Add gentle letter spacing so adjacent strokes never bleed into each other
+  const spacedCtx = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
+  if ('letterSpacing' in spacedCtx) {
+    spacedCtx.letterSpacing = '6px';
+  }
+
+  while (fontSize > 28) {
     ctx.font = `700 ${fontSize}px system-ui, -apple-system, "PingFang SC", "Segoe UI", sans-serif`;
     if (ctx.measureText(clean).width <= width * 0.88) break;
     fontSize -= 4;
@@ -102,15 +108,15 @@ function drawTextMask(ctx: CanvasRenderingContext2D, width: number, height: numb
 
 /**
  * Generates normalized 2D points in [-1, 1] inside the chosen silhouette mask.
- * Bounded by maxAttempts per point to avoid stalling on sparse shapes.
+ * Text masks use stratified sampling across active glyph pixels for crisp legibility.
  */
 export function sampleShapeMask(
   shape: BeaconShape,
   count: number,
   customText = '2026'
 ): SamplePoint2D[] {
-  const width = shape === 'text' ? 512 : 256;
-  const height = shape === 'text' ? 192 : 256;
+  const width = shape === 'text' ? 768 : 256;
+  const height = shape === 'text' ? 224 : 256;
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -129,14 +135,12 @@ export function sampleShapeMask(
   else drawTextMask(ctx, width, height, customText);
 
   const imgData = ctx.getImageData(0, 0, width, height).data;
-  const points: SamplePoint2D[] = new Array(count);
 
-  // Pre-collect active pixels for sparse text masks so sampling never falls back to (0, 0) blobs
   if (shape === 'text') {
     const activeCoords: number[] = [];
     for (let py = 0; py < height; py++) {
       for (let px = 0; px < width; px++) {
-        if (imgData[(py * width + px) * 4 + 3] > 90) {
+        if (imgData[(py * width + px) * 4 + 3] > 140) {
           activeCoords.push(px, py);
         }
       }
@@ -145,15 +149,23 @@ export function sampleShapeMask(
     if (totalPixels === 0) {
       return Array.from({ length: count }, () => ({ x: 0, y: 0 }));
     }
+
+    // Stratified sampling across active glyph pixels prevents holes and clumps
+    const points: SamplePoint2D[] = new Array(count);
+    const step = totalPixels / count;
     for (let i = 0; i < count; i++) {
-      const idx = Math.floor(Math.random() * totalPixels) * 2;
-      const rx = (activeCoords[idx] + Math.random()) / width * 2 - 1;
-      const ry = 1 - ((activeCoords[idx + 1] + Math.random()) / height) * 2;
+      const pickIdx = Math.min(totalPixels - 1, Math.floor((i + Math.random() * 0.85) * step));
+      const base = pickIdx * 2;
+      const jitterX = (Math.random() - 0.5) * 0.45;
+      const jitterY = (Math.random() - 0.5) * 0.45;
+      const rx = ((activeCoords[base] + 0.5 + jitterX) / width) * 2 - 1;
+      const ry = 1 - ((activeCoords[base + 1] + 0.5 + jitterY) / height) * 2;
       points[i] = { x: rx, y: ry };
     }
     return points;
   }
 
+  const points: SamplePoint2D[] = new Array(count);
   for (let i = 0; i < count; i++) {
     let sampled: SamplePoint2D = { x: 0, y: 0 };
     for (let attempt = 0; attempt < 2000; attempt++) {
