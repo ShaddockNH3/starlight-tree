@@ -292,7 +292,7 @@ onBeforeUnmount(() => {
           />
         </div>
 
-        <div class="grid grid-cols-7 gap-1.5">
+        <div class="grid grid-cols-7 gap-1.5 place-items-center">
           <button
             v-for="hex in swatchList"
             :key="hex"
@@ -314,7 +314,7 @@ onBeforeUnmount(() => {
           <div class="space-y-1 pt-0.5">
             <div class="flex items-center justify-between text-slate-400">
               <span>色相</span>
-              <span class="font-mono">{{ activeHsl.h }}°</span>
+              <span class="font-mono tabular-nums">{{ activeHsl.h }}°</span>
             </div>
             <input
               type="range"
@@ -330,7 +330,7 @@ onBeforeUnmount(() => {
           <div class="space-y-1">
             <div class="flex items-center justify-between text-slate-400">
               <span>明度</span>
-              <span class="font-mono">{{ activeHsl.l }}%</span>
+              <span class="font-mono tabular-nums">{{ activeHsl.l }}%</span>
             </div>
             <input
               type="range"
@@ -356,7 +356,7 @@ onBeforeUnmount(() => {
                 class="flex-1 accent-rose-400 cursor-pointer"
                 @input="updateRgbChannel('r', Number(($event.target as HTMLInputElement).value))"
               />
-              <span class="w-7 text-right font-mono text-slate-300">{{ activeRgb.r }}</span>
+              <span class="w-7 text-right font-mono tabular-nums text-slate-300">{{ activeRgb.r }}</span>
             </label>
             <label class="flex items-center gap-2">
               <span class="w-4 font-mono text-emerald-300">G</span>
@@ -368,7 +368,7 @@ onBeforeUnmount(() => {
                 class="flex-1 accent-emerald-400 cursor-pointer"
                 @input="updateRgbChannel('g', Number(($event.target as HTMLInputElement).value))"
               />
-              <span class="w-7 text-right font-mono text-slate-300">{{ activeRgb.g }}</span>
+              <span class="w-7 text-right font-mono tabular-nums text-slate-300">{{ activeRgb.g }}</span>
             </label>
             <label class="flex items-center gap-2">
               <span class="w-4 font-mono text-sky-300">B</span>
@@ -380,7 +380,7 @@ onBeforeUnmount(() => {
                 class="flex-1 accent-sky-400 cursor-pointer"
                 @input="updateRgbChannel('b', Number(($event.target as HTMLInputElement).value))"
               />
-              <span class="w-7 text-right font-mono text-slate-300">{{ activeRgb.b }}</span>
+              <span class="w-7 text-right font-mono tabular-nums text-slate-300">{{ activeRgb.b }}</span>
             </label>
           </div>
         </template>

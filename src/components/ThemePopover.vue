@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Palette, Share2 } from 'lucide-vue-next';
+import { Check, Palette, Share2 } from 'lucide-vue-next';
 import { onBeforeUnmount, onMounted } from 'vue';
 import { TREE_THEMES, type ThemeId, type TreeTheme } from '../config/themes';
 
@@ -72,13 +72,15 @@ onBeforeUnmount(() => {
         @click="emit('select', theme.id)"
       >
         <span class="flex items-center gap-2">
-          <span
-            class="w-2.5 h-2.5 rounded-full shrink-0"
-            :style="{ backgroundColor: theme.swatch }"
-          />
+          <span class="w-4 h-4 flex items-center justify-center shrink-0">
+            <span
+              class="w-2.5 h-2.5 rounded-full"
+              :style="{ backgroundColor: theme.swatch }"
+            />
+          </span>
           <span>{{ theme.name }}</span>
         </span>
-        <span v-if="theme.id === currentTheme" class="text-sky-300 text-xs">●</span>
+        <Check v-if="theme.id === currentTheme" class="w-3.5 h-3.5 text-sky-300 shrink-0" />
       </button>
 
       <button
@@ -92,10 +94,12 @@ onBeforeUnmount(() => {
         @click="emit('openCustom')"
       >
         <span class="flex items-center gap-2">
-          <Palette class="w-3.5 h-3.5 shrink-0" :style="{ color: customSwatch }" />
+          <span class="w-4 h-4 flex items-center justify-center shrink-0">
+            <Palette class="w-3.5 h-3.5" :style="{ color: customSwatch }" />
+          </span>
           <span>自选配色</span>
         </span>
-        <span v-if="currentTheme === 'custom'" class="text-sky-300 text-xs">●</span>
+        <Check v-if="currentTheme === 'custom'" class="w-3.5 h-3.5 text-sky-300 shrink-0" />
       </button>
 
       <div class="border-t border-white/10 pt-1">
@@ -104,7 +108,9 @@ onBeforeUnmount(() => {
           class="w-full px-2.5 py-1.5 rounded-xl flex items-center gap-2 text-sky-200 hover:bg-white/10 transition cursor-pointer"
           @click="emit('copyShare')"
         >
-          <Share2 class="w-3.5 h-3.5 shrink-0" />
+          <span class="w-4 h-4 flex items-center justify-center shrink-0">
+            <Share2 class="w-3.5 h-3.5" />
+          </span>
           <span>复制当前搭配链接</span>
         </button>
       </div>

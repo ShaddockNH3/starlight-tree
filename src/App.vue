@@ -89,6 +89,7 @@ const initialParams = readInitialParams();
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const videoRef = ref<HTMLVideoElement | null>(null);
 const pipCanvasRef = ref<HTMLCanvasElement | null>(null);
+const dockRef = ref<HTMLElement | null>(null);
 const themeBtnRef = ref<HTMLButtonElement | null>(null);
 const textBtnRef = ref<HTMLButtonElement | null>(null);
 const audioBtnRef = ref<HTMLButtonElement | null>(null);
@@ -382,8 +383,9 @@ function selectTheme(id: Exclude<ThemeId, 'custom'>) {
 }
 
 function openCustomPalette() {
-  if (themeBtnRef.value) {
-    const rect = themeBtnRef.value.getBoundingClientRect();
+  const anchorEl = dockRef.value ?? themeBtnRef.value;
+  if (anchorEl) {
+    const rect = anchorEl.getBoundingClientRect();
     themeAnchorRect.value = {
       left: rect.left,
       bottom: window.innerHeight - rect.top + 10
@@ -450,11 +452,12 @@ function applyCustomText(nextText: string) {
 }
 
 function toggleThemeMenu() {
-  if (!themeBtnRef.value) return;
+  const anchorEl = dockRef.value ?? themeBtnRef.value;
+  if (!anchorEl) return;
   const wasOpen = themeMenuOpen.value;
   closeAllPopovers();
   if (!wasOpen) {
-    const rect = themeBtnRef.value.getBoundingClientRect();
+    const rect = anchorEl.getBoundingClientRect();
     themeAnchorRect.value = {
       left: rect.left,
       bottom: window.innerHeight - rect.top + 10
@@ -729,7 +732,10 @@ onBeforeUnmount(() => {
 
     <!-- 4. 底部控制坞 -->
     <footer class="fixed bottom-3 inset-x-0 z-20 px-2 sm:px-3 flex justify-center pointer-events-none">
-      <div class="hud-glass rounded-2xl px-1.5 py-1.5 sm:px-2 flex items-center gap-0.5 sm:gap-1.5 max-w-full overflow-x-auto no-scrollbar pointer-events-auto">
+      <div
+        ref="dockRef"
+        class="hud-glass rounded-2xl px-1.5 py-1.5 sm:px-2 flex items-center gap-0.5 sm:gap-1.5 max-w-full overflow-x-auto no-scrollbar pointer-events-auto"
+      >
         <!-- 主题选择（自定义 Popover） -->
         <button
           ref="themeBtnRef"
