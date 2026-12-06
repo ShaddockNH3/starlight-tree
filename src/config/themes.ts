@@ -171,27 +171,27 @@ export const TREE_THEMES: Record<Exclude<ThemeId, 'custom'>, TreeTheme> = {
     coreLightColor: 0x38bdf8,
     snowColor: 0xcfe2f5,
     beaconColors: [0xfff7d1, 0xffe7a3, 0xffcf6f],
-    bloomStrength: 0.4,
-    bloomRadius: 0.52,
-    bloomThreshold: 0.48
+    bloomStrength: 0.38,
+    bloomRadius: 0.46,
+    bloomThreshold: 0.52
   },
   gold: {
     id: 'gold',
     name: '暖金圣诞',
     swatch: '#fbbf24',
-    backgroundHex: 0x0b0804,
-    skyCenterCss: '#1c1409',
-    skyEdgeCss: '#050402',
-    backdropCss: 'radial-gradient(circle at 50% 42%, #1c1409 0%, #050402 72%)',
+    backgroundHex: 0x080603,
+    skyCenterCss: '#140e06',
+    skyEdgeCss: '#040302',
+    backdropCss: 'radial-gradient(circle at 50% 42%, #140e06 0%, #040302 72%)',
     leafColors: [0x34d399, 0x10b981, 0x6ee7b7, 0xfde68a],
     ornamentColors: [0xf43f5e, 0xfbbf24, 0xffffff, 0xfb923c, 0xfde047],
     trunkColor: 0xd97706,
     coreLightColor: 0xfbbf24,
     snowColor: 0xfef3c7,
     beaconColors: [0xfffbeb, 0xfde68a, 0xf59e0b],
-    bloomStrength: 0.48,
-    bloomRadius: 0.56,
-    bloomThreshold: 0.38
+    bloomStrength: 0.4,
+    bloomRadius: 0.48,
+    bloomThreshold: 0.5
   },
   aurora: {
     id: 'aurora',
@@ -207,9 +207,9 @@ export const TREE_THEMES: Record<Exclude<ThemeId, 'custom'>, TreeTheme> = {
     coreLightColor: 0xe879f9,
     snowColor: 0xe0e7ff,
     beaconColors: [0xfaf5ff, 0xe9d5ff, 0x67e8f9],
-    bloomStrength: 0.44,
-    bloomRadius: 0.54,
-    bloomThreshold: 0.46
+    bloomStrength: 0.4,
+    bloomRadius: 0.48,
+    bloomThreshold: 0.5
   },
   sakura: {
     id: 'sakura',
@@ -225,9 +225,9 @@ export const TREE_THEMES: Record<Exclude<ThemeId, 'custom'>, TreeTheme> = {
     coreLightColor: 0xf472b6,
     snowColor: 0xfff1f2,
     beaconColors: [0xfff1f2, 0xfef08a, 0xf9a8d4],
-    bloomStrength: 0.42,
-    bloomRadius: 0.52,
-    bloomThreshold: 0.47
+    bloomStrength: 0.38,
+    bloomRadius: 0.46,
+    bloomThreshold: 0.5
   }
 };
 

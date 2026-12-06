@@ -57,12 +57,12 @@ const FRAGMENT_SHADER = /* glsl */ `
     float d = length(uv);
     if (d > 0.5) discard;
 
-    // Balanced luminous core + soft mist halo
+    // Crisp jewel-toned core + soft mist halo without blowing out brightness
     float mist = smoothstep(0.5, 0.0, d);
-    float halo = exp(-d * d * 11.5);
+    float halo = exp(-d * d * 12.5);
     float core = smoothstep(0.2, 0.0, d);
-    float alpha = (mist * 0.19 + halo * 0.34 + core * 0.24) * uOpacity * uGlowBoost;
-    vec3 finalColor = vColor * (0.84 + core * 0.46);
+    float alpha = (mist * 0.12 + halo * 0.24 + core * 0.19) * uOpacity * uGlowBoost;
+    vec3 finalColor = vColor * (0.74 + core * 0.36);
 
     gl_FragColor = vec4(finalColor, alpha);
   }

@@ -38,16 +38,8 @@ export interface SceneTelemetry {
   zoom: number;
 }
 
-function isMobileDevice(): boolean {
-  const coarse =
-    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  return coarse || window.innerWidth < 520;
-}
-
+// Keep full visual quality across devices instead of downgrading low-end screens
 function getDeviceDensityScale(): number {
-  if (isMobileDevice()) return 0.58;
-  const lowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
-  if (lowCores) return 0.78;
   return 1.0;
 }
 
@@ -56,9 +48,8 @@ export class SceneApp {
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly composer: EffectComposer | null = null;
-  private readonly bloomPass: UnrealBloomPass | null = null;
-  private readonly usePostProcessing: boolean;
+  private readonly composer: EffectComposer;
+  private readonly bloomPass: UnrealBloomPass;
   private readonly densityScale: number;
   private readonly clock = new THREE.Clock();
 
@@ -131,10 +122,8 @@ export class SceneApp {
     this.currentShape = initialShape;
     this.currentText = initialText;
     this.onTelemetry = onTelemetry;
-    const mobile = isMobileDevice();
-    this.usePostProcessing = !mobile;
     this.densityScale = getDeviceDensityScale();
-    this.maxDprCap = mobile ? 1.5 : 1.75;
+    this.maxDprCap = 1.65;
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.maxDprCap);
 
     this.scene = new THREE.Scene();
@@ -187,21 +176,9 @@ export class SceneApp {
       this.currentTheme,
       this.pixelRatio,
       this.currentText,
-      mobile ? 0.78 : density
+      density
     );
     this.ornamentsLayer = new OrnamentsLayer(this.currentTheme);
-
-    // Boost shader soft halo directly when post-processing Bloom is bypassed on mobile GPUs
-    const glowBoost = this.usePostProcessing ? 1.08 : 1.48;
-    for (const layer of [
-      this.canopyLayer,
-      this.trunkLayer,
-      this.groundSnowLayer,
-      this.ambientSnowLayer,
-      this.beaconLayer
-    ]) {
-      layer.material.uniforms.uGlowBoost.value = glowBoost;
-    }
 
     this.beaconGroup.position.set(
       0,
@@ -219,20 +196,18 @@ export class SceneApp {
     );
     this.scene.add(this.ambientSnowLayer.points);
 
-    // Desktop uses half-resolution UnrealBloomPass; mobile renders in 1 fast direct pass (0 FBO switches)
-    if (this.usePostProcessing) {
-      this.composer = new EffectComposer(this.renderer);
-      this.composer.setPixelRatio(this.pixelRatio);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
-        this.currentTheme.bloomStrength,
-        this.currentTheme.bloomRadius,
-        this.currentTheme.bloomThreshold
-      );
-      this.composer.addPass(this.bloomPass);
-      this.composer.addPass(new OutputPass());
-    }
+    // Half-resolution UnrealBloomPass across all devices keeps glow lush and fill-rate balanced
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(this.pixelRatio);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
+      this.currentTheme.bloomStrength,
+      this.currentTheme.bloomRadius,
+      this.currentTheme.bloomThreshold
+    );
+    this.composer.addPass(this.bloomPass);
+    this.composer.addPass(new OutputPass());
 
     window.addEventListener('resize', this.handleResize);
     this.animate();
@@ -247,11 +222,9 @@ export class SceneApp {
     this.updateSkyBackdrop(next);
     this.coreLight.color.setHex(next.coreLightColor);
 
-    if (this.bloomPass) {
-      this.bloomPass.strength = next.bloomStrength;
-      this.bloomPass.radius = next.bloomRadius;
-      this.bloomPass.threshold = next.bloomThreshold;
-    }
+    this.bloomPass.strength = next.bloomStrength;
+    this.bloomPass.radius = next.bloomRadius;
+    this.bloomPass.threshold = next.bloomThreshold;
 
     this.canopyLayer.recolor(next);
     this.trunkLayer.recolor(next);
@@ -262,8 +235,7 @@ export class SceneApp {
   }
 
   setHaze(haze: number): void {
-    const baseBoost = this.usePostProcessing ? 1.08 : 1.48;
-    const boost = baseBoost * Math.max(0.65, Math.min(1.45, haze));
+    const boost = Math.max(0.65, Math.min(1.45, haze));
     for (const layer of [
       this.canopyLayer,
       this.trunkLayer,
@@ -289,9 +261,8 @@ export class SceneApp {
       this.currentTheme,
       this.pixelRatio,
       this.currentText,
-      isMobileDevice() ? 0.78 : this.densityScale
+      this.densityScale
     );
-    this.beaconLayer.material.uniforms.uGlowBoost.value = this.usePostProcessing ? 1.08 : 1.48;
     this.beaconGroup.add(this.beaconLayer.points);
   }
 
@@ -373,14 +344,12 @@ export class SceneApp {
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.maxDprCap);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(width, height);
-    if (this.composer && this.bloomPass) {
-      this.composer.setPixelRatio(this.pixelRatio);
-      this.composer.setSize(width, height);
-      this.bloomPass.setSize(
-        Math.max(1, Math.floor(width / 2)),
-        Math.max(1, Math.floor(height / 2))
-      );
-    }
+    this.composer.setPixelRatio(this.pixelRatio);
+    this.composer.setSize(width, height);
+    this.bloomPass.setSize(
+      Math.max(1, Math.floor(width / 2)),
+      Math.max(1, Math.floor(height / 2))
+    );
 
     for (const layer of [
       this.canopyLayer,
@@ -500,11 +469,7 @@ export class SceneApp {
 
     this.coreLight.intensity = 2.8 + this.currentAudio * 3.0 + this.currentExplode * 1.4;
 
-    if (this.composer) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
-    }
+    this.composer.render();
 
     if (this.onTelemetry && t - this.lastTelemetryTime > 0.12) {
       this.lastTelemetryTime = t;
@@ -526,7 +491,7 @@ export class SceneApp {
     this.beaconLayer.dispose();
     this.ornamentsLayer.dispose();
     this.backdropTexture?.dispose();
-    this.composer?.dispose();
+    this.composer.dispose();
     this.renderer.dispose();
   }
 }
