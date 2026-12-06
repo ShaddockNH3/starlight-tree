@@ -27,6 +27,8 @@ export interface SceneInputState {
   targetExplode: number;
   targetPanX: number;
   targetPanY: number;
+  handYaw: number;
+  handPitch: number;
   orbitYawOffset: number;
   orbitPitchOffset: number;
   audioLevel: number;
@@ -46,6 +48,7 @@ export class SceneApp {
   private readonly bloomPass: UnrealBloomPass;
   private readonly clock = new THREE.Clock();
 
+  private readonly tiltGroup = new THREE.Group();
   private readonly treeGroup = new THREE.Group();
   private readonly beaconGroup = new THREE.Group();
   private readonly coreLight: THREE.PointLight;
@@ -69,6 +72,8 @@ export class SceneApp {
   private currentAudio = 0.0;
   private currentYaw = 0.0;
   private currentPitch = 0.0;
+  private currentHandYaw = 0.0;
+  private currentHandPitch = 0.0;
   private autoRotate = true;
   private spinAngle = 0.0;
   private lastElapsed = 0.0;
@@ -81,6 +86,8 @@ export class SceneApp {
     targetExplode: 0.0,
     targetPanX: 0.0,
     targetPanY: 0.0,
+    handYaw: 0.0,
+    handPitch: 0.0,
     orbitYawOffset: 0.0,
     orbitPitchOffset: 0.0,
     audioLevel: 0.0
@@ -138,7 +145,8 @@ export class SceneApp {
     this.coreLight.position.set(0, 3.0, 0);
     this.treeGroup.add(this.coreLight);
 
-    this.scene.add(this.treeGroup);
+    this.tiltGroup.add(this.treeGroup);
+    this.scene.add(this.tiltGroup);
 
     // Build all layers
     this.canopyLayer = createCanopyLayer(this.currentTheme, this.pixelRatio);
@@ -297,12 +305,15 @@ export class SceneApp {
       this.spinAngle += dt * 0.22;
     }
 
-    // Hand rotation takes over immediately without idle wobble; resumes smoothly 1.5s after hand leaves
+    const goalHandYaw = inp.handActive || handGracePeriod ? inp.handYaw : 0;
+    const goalHandPitch = inp.handActive || handGracePeriod ? inp.handPitch : 0;
+    this.currentHandYaw += 0.14 * (goalHandYaw - this.currentHandYaw);
+    this.currentHandPitch += 0.14 * (goalHandPitch - this.currentHandPitch);
+
+    // Camera orbit (from mouse/touch drag + subtle idle sway) stays independent of hand pan & wrist tilt
     const idleYaw = this.autoRotate && !inp.handActive && !handGracePeriod ? Math.sin(t * 0.22) * 0.12 : 0;
-    const targetYaw = inp.handActive || handGracePeriod ? inp.orbitYawOffset : idleYaw + inp.orbitYawOffset;
-    const targetPitch = inp.handActive || handGracePeriod ? inp.orbitPitchOffset : inp.orbitPitchOffset;
-    this.currentYaw += 0.12 * (targetYaw - this.currentYaw);
-    this.currentPitch += 0.12 * (targetPitch - this.currentPitch);
+    this.currentYaw += 0.12 * (idleYaw + inp.orbitYawOffset - this.currentYaw);
+    this.currentPitch += 0.12 * (inp.orbitPitchOffset - this.currentPitch);
 
     this.updateCameraFraming(
       window.innerWidth,
@@ -311,10 +322,11 @@ export class SceneApp {
       this.currentPitch
     );
 
-    this.treeGroup.position.set(this.currentPanX, this.currentPanY, 0);
-    this.treeGroup.scale.setScalar(this.currentZoom);
-    this.treeGroup.rotation.y = this.spinAngle;
-    this.treeGroup.updateMatrixWorld();
+    this.tiltGroup.position.set(this.currentPanX, this.currentPanY, 0);
+    this.tiltGroup.scale.setScalar(this.currentZoom);
+    this.tiltGroup.rotation.x = this.currentHandPitch;
+    this.treeGroup.rotation.y = this.spinAngle + this.currentHandYaw;
+    this.tiltGroup.updateMatrixWorld();
 
     for (const layer of [
       this.canopyLayer,

@@ -1,4 +1,9 @@
-import { FilesetResolver, HandLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision';
+import {
+  FilesetResolver,
+  HandLandmarker,
+  type Landmark,
+  type NormalizedLandmark
+} from '@mediapipe/tasks-vision';
 import { SCENE_CONFIG } from '../config/themes';
 
 export interface HandTrackingFrame {
@@ -6,8 +11,10 @@ export interface HandTrackingFrame {
   ratio: number;
   zoom: number;
   explode: number;
-  yawOffset: number;
-  pitchOffset: number;
+  panX: number;
+  panY: number;
+  treeYaw: number;
+  treePitch: number;
   angleDeg: number;
 }
 
@@ -21,6 +28,50 @@ const MODEL_URL =
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
+}
+
+function applyDeadzone(value: number, deadzone: number): number {
+  if (Math.abs(value) <= deadzone) return 0;
+  return value - Math.sign(value) * deadzone;
+}
+
+/**
+ * Estimates wrist yaw (twisting palm left/right) and forward/backward pitch from 3D world landmarks.
+ */
+function computeHandOrientation(
+  world: Landmark[] | undefined,
+  handednessLabel: string | undefined
+): { yaw: number; pitch: number } {
+  if (!world || world.length < 18) return { yaw: 0, pitch: 0 };
+
+  const wrist = world[0];
+  const indexMcp = world[5];
+  const midMcp = world[9];
+  const pinkyMcp = world[17];
+
+  const ux = midMcp.x - wrist.x;
+  const uy = midMcp.y - wrist.y;
+  const uz = midMcp.z - wrist.z;
+
+  const ax = pinkyMcp.x - indexMcp.x;
+  const ay = pinkyMcp.y - indexMcp.y;
+  const az = pinkyMcp.z - indexMcp.z;
+
+  // Cross product oriented so palm facing camera produces negative Z
+  const sign = handednessLabel === 'Left' ? -1 : 1;
+  const nx = sign * (ay * uz - az * uy);
+  const nz = sign * (ax * uy - ay * ux);
+
+  // Twist wrist left/right around vertical axis
+  const rawYaw = Math.atan2(-nx, Math.max(0.0001, -nz));
+  const yaw = Math.max(-2.8, Math.min(2.8, applyDeadzone(rawYaw, 0.14) * 2.2));
+
+  // Forward/backward palm pitch: fingers leaning toward screen => positive pitch (tree tilts forward)
+  const horizLen = Math.hypot(ux, uy) || 0.0001;
+  const rawPitch = Math.atan2(-uz, horizLen);
+  const pitch = Math.max(-0.42, Math.min(0.42, applyDeadzone(rawPitch, 0.12) * 0.78));
+
+  return { yaw, pitch };
 }
 
 function mapRatioToControls(ratio: number): { zoom: number; explode: number } {
@@ -80,8 +131,8 @@ export class HandTracker {
   private rafId = 0;
   private running = false;
   private lastVideoTime = -1;
-  private lastLoopTs = 0;
-  private currentYaw = 0;
+  private smoothYaw = 0;
+  private smoothPitch = 0;
   private callbacks: HandTrackerCallbacks;
 
   constructor(callbacks: HandTrackerCallbacks) {
@@ -195,11 +246,9 @@ export class HandTracker {
     this.lastVideoTime = video.currentTime;
 
     const now = performance.now();
-    const dt = this.lastLoopTs > 0 ? Math.min(0.08, (now - this.lastLoopTs) / 1000) : 0.016;
-    this.lastLoopTs = now;
-
     const result = this.landmarker.detectForVideo(video, now);
     const hands = result.landmarks ?? [];
+    const worldHands = result.worldLandmarks ?? [];
 
     if (this.previewCanvas) {
       const ctx = this.previewCanvas.getContext('2d');
@@ -214,18 +263,26 @@ export class HandTracker {
         ratio: 0,
         zoom: 1.0,
         explode: 0,
-        yawOffset: this.currentYaw,
-        pitchOffset: 0,
-        angleDeg: Math.round(((this.currentYaw * 180) / Math.PI) % 360)
+        panX: 0,
+        panY: 0,
+        treeYaw: this.smoothYaw,
+        treePitch: this.smoothPitch,
+        angleDeg: Math.round((this.smoothYaw * 180) / Math.PI)
       });
       return;
     }
 
     const w = video.videoWidth || 640;
     const h = video.videoHeight || 480;
+    const g = SCENE_CONFIG.gesture;
+
+    const primaryLabel = result.handedness?.[0]?.[0]?.categoryName;
+    const orient = computeHandOrientation(worldHands[0], primaryLabel);
+    this.smoothYaw += 0.22 * (orient.yaw - this.smoothYaw);
+    this.smoothPitch += 0.2 * (orient.pitch - this.smoothPitch);
 
     if (hands.length >= 2) {
-      // Two-hand mode: steering-wheel tilt spins 360 continuously, inter-hand span scales and bursts
+      // Two-hand mode: midpoint pans position, inter-hand span scales/bursts, primary wrist controls yaw/pitch
       const h1 = hands[0];
       const h2 = hands[1];
       const p1 = h1[9];
@@ -239,32 +296,24 @@ export class HandTracker {
       const normalizedRatio = 0.35 + clamp01((span / avgPalm - 1.1) / 3.0) * 0.92;
       const { zoom, explode } = mapRatioToControls(normalizedRatio);
 
-      // Sort left-to-right in mirrored space so steering tilt direction is consistent
-      const m1x = 1 - p1.x;
-      const m2x = 1 - p2.x;
-      const [left, right] = m1x <= m2x ? [{ x: m1x, y: p1.y }, { x: m2x, y: p2.y }] : [{ x: m2x, y: p2.y }, { x: m1x, y: p1.y }];
-
-      const tilt = Math.atan2(right.y - left.y, Math.max(0.08, right.x - left.x));
-      const deadzone = 0.11;
-      const effectiveTilt = Math.abs(tilt) > deadzone ? tilt - Math.sign(tilt) * deadzone : 0;
-      this.currentYaw -= effectiveTilt * dt * 2.4;
-
+      const midX = 1 - (p1.x + p2.x) * 0.5;
       const midY = (p1.y + p2.y) * 0.5;
-      const pitchOffset = Math.max(-0.45, Math.min(0.45, (0.5 - midY) * 0.85));
 
       this.callbacks.onFrame({
         handCount: 2,
         ratio: Number(normalizedRatio.toFixed(2)),
         zoom,
         explode,
-        yawOffset: this.currentYaw,
-        pitchOffset,
-        angleDeg: Math.round((((-this.currentYaw * 180) / Math.PI) % 360 + 360) % 360)
+        panX: (midX - 0.5) * 2 * g.panRangeX,
+        panY: (0.5 - midY) * 2 * g.panRangeY,
+        treeYaw: this.smoothYaw,
+        treePitch: this.smoothPitch,
+        angleDeg: Math.round((this.smoothYaw * 180) / Math.PI)
       });
       return;
     }
 
-    // Single-hand mode: palm horizontal sweep rotates 360°, vertical height tilts pitch, pinch zooms & bursts
+    // Single-hand mode: palm moves position, pinch scales/bursts, wrist twist rotates yaw, palm lean tilts pitch
     const hand = hands[0];
     const thumb = hand[4];
     const index = hand[8];
@@ -277,17 +326,17 @@ export class HandTracker {
 
     const { zoom, explode } = mapRatioToControls(ratio);
     const mirroredX = 1 - midMcp.x;
-    this.currentYaw = -(mirroredX - 0.5) * Math.PI * 2;
-    const pitchOffset = Math.max(-0.45, Math.min(0.45, (0.5 - midMcp.y) * 0.85));
 
     this.callbacks.onFrame({
       handCount: 1,
       ratio: Number(ratio.toFixed(2)),
       zoom,
       explode,
-      yawOffset: this.currentYaw,
-      pitchOffset,
-      angleDeg: Math.round((((-this.currentYaw * 180) / Math.PI) % 360 + 360) % 360)
+      panX: (mirroredX - 0.5) * 2 * g.panRangeX,
+      panY: (0.5 - midMcp.y) * 2 * g.panRangeY,
+      treeYaw: this.smoothYaw,
+      treePitch: this.smoothPitch,
+      angleDeg: Math.round((this.smoothYaw * 180) / Math.PI)
     });
   };
 

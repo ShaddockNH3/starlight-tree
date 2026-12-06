@@ -141,7 +141,8 @@ function disableCamera() {
   sceneApp?.setInputState({
     hasInput: false,
     handActive: false,
-    orbitPitchOffset: 0,
+    handYaw: 0,
+    handPitch: 0,
     targetPanX: 0,
     targetPanY: 0,
     targetZoom: 1,
@@ -289,10 +290,10 @@ onMounted(() => {
           handActive: true,
           targetZoom: frame.zoom,
           targetExplode: frame.explode,
-          orbitYawOffset: frame.yawOffset,
-          orbitPitchOffset: frame.pitchOffset,
-          targetPanX: 0,
-          targetPanY: 0
+          targetPanX: frame.panX,
+          targetPanY: frame.panY,
+          handYaw: frame.treeYaw,
+          handPitch: frame.treePitch
         });
       } else {
         sceneApp?.setInputState({

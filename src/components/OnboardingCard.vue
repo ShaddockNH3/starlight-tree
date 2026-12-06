@@ -48,8 +48,8 @@ const emit = defineEmits<{
         <div class="hud-chip rounded-xl p-2.5 flex items-start gap-2">
           <Hand class="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
           <div>
-            <div class="font-medium text-sky-200">移手旋转 · 捏合绽放</div>
-            <div class="text-slate-300 mt-0.5">单手左右移 360° 环绕，双手倾斜控制旋转</div>
+            <div class="font-medium text-sky-200">移手平动 · 拧腕转树</div>
+            <div class="text-slate-300 mt-0.5">手掌移动带树走，转动/前后仰手腕控制旋转与倾角，捏合缩放绽放</div>
           </div>
         </div>
         <div class="hud-chip rounded-xl p-2.5 flex items-start gap-2">
