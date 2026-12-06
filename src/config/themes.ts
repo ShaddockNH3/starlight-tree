@@ -97,6 +97,21 @@ function shiftHexColor(hexNum: number, hShift: number, lShift: number): number {
   );
 }
 
+function numToHex(num: number): string {
+  return `#${(num & 0xffffff).toString(16).padStart(6, '0')}`;
+}
+
+export function themeToCustomPalette(theme: TreeTheme): CustomPaletteInput {
+  return {
+    leafHex: numToHex(theme.leafColors[0] ?? 0x7bc6ff),
+    ornamentHex: numToHex(theme.ornamentColors[0] ?? 0xff4b81),
+    coreHex: numToHex(theme.coreLightColor ?? theme.trunkColor),
+    beaconHex: numToHex(theme.beaconColors[1] ?? theme.beaconColors[0] ?? 0xffe7a3),
+    skyHex: numToHex(theme.backgroundHex),
+    haze: 1.0
+  };
+}
+
 export function buildCustomTheme(input: CustomPaletteInput): TreeTheme {
   const leaf = parseHexColor(input.leafHex, 0x7bc6ff);
   const orn = parseHexColor(input.ornamentHex, 0xff4b81);

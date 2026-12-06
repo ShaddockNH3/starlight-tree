@@ -29,6 +29,7 @@ import {
   DEFAULT_CUSTOM_PALETTE,
   TREE_THEMES,
   buildCustomTheme,
+  themeToCustomPalette,
   type BeaconShape,
   type CustomPaletteInput,
   type ThemeId,
@@ -392,12 +393,11 @@ function openCustomPalette() {
     };
   }
   closeAllPopovers();
-  currentTheme.value = 'custom';
-  const built = buildCustomTheme(customPalette.value);
-  sceneApp?.setTheme(built);
-  sceneApp?.setHaze(customPalette.value.haze);
+  // Seed the palette studio from the current preset so opening it preserves the active look for micro-tweaks
+  if (currentTheme.value !== 'custom') {
+    customPalette.value = themeToCustomPalette(TREE_THEMES[currentTheme.value]);
+  }
   customMenuOpen.value = true;
-  syncUrlParams();
 }
 
 function updateCustomPalette(next: CustomPaletteInput) {
