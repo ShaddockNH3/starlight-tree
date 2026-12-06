@@ -3,6 +3,7 @@ import type { BeaconShape } from '../../config/themes';
 export interface SamplePoint2D {
   x: number;
   y: number;
+  mist?: boolean;
 }
 
 function drawStar(ctx: CanvasRenderingContext2D, size: number): void {
@@ -150,17 +151,24 @@ export function sampleShapeMask(
       return Array.from({ length: count }, () => ({ x: 0, y: 0 }));
     }
 
-    // Stratified sampling across active glyph pixels prevents holes and clumps
+    // 62% stratified glyph core + 38% wider mist aura so text glows dreamily yet stays readable
     const points: SamplePoint2D[] = new Array(count);
-    const step = totalPixels / count;
+    const coreCount = Math.floor(count * 0.62);
+    const coreStep = totalPixels / Math.max(1, coreCount);
+    const mistStep = totalPixels / Math.max(1, count - coreCount);
+
     for (let i = 0; i < count; i++) {
-      const pickIdx = Math.min(totalPixels - 1, Math.floor((i + Math.random() * 0.85) * step));
+      const isMist = i >= coreCount;
+      const localIdx = isMist ? i - coreCount : i;
+      const step = isMist ? mistStep : coreStep;
+      const pickIdx = Math.min(totalPixels - 1, Math.floor((localIdx + Math.random() * 0.85) * step));
       const base = pickIdx * 2;
-      const jitterX = (Math.random() - 0.5) * 0.45;
-      const jitterY = (Math.random() - 0.5) * 0.45;
+      const spread = isMist ? 9.5 : 0.7;
+      const jitterX = (Math.random() - 0.5) * spread;
+      const jitterY = (Math.random() - 0.5) * spread;
       const rx = ((activeCoords[base] + 0.5 + jitterX) / width) * 2 - 1;
       const ry = 1 - ((activeCoords[base + 1] + 0.5 + jitterY) / height) * 2;
-      points[i] = { x: rx, y: ry };
+      points[i] = { x: rx, y: ry, mist: isMist };
     }
     return points;
   }

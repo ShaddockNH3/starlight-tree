@@ -87,8 +87,8 @@ export function createCanopyLayer(
 
   const geom = createGeometryWithAttributes(pos, col, dir, strength, phase, sizes);
   const mat = createParticleMaterial({
-    baseSize: 3.1,
-    floatAmp: 0.08,
+    baseSize: 3.5,
+    floatAmp: 0.085,
     floatSpeed: 1.4,
     driftScale: 1.0,
     swirl: 1.0,
@@ -167,8 +167,8 @@ export function createTrunkLayer(theme: TreeTheme, pixelRatio: number): Particle
 
   const geom = createGeometryWithAttributes(pos, col, dir, strength, phase, sizes);
   const mat = createParticleMaterial({
-    baseSize: 2.6,
-    floatAmp: 0.03,
+    baseSize: 2.9,
+    floatAmp: 0.035,
     floatSpeed: 1.8,
     driftScale: 0.7,
     swirl: 0.5,
@@ -245,12 +245,12 @@ export function createGroundSnowLayer(
 
   const geom = createGeometryWithAttributes(pos, col, dir, strength, phase, sizes);
   const mat = createParticleMaterial({
-    baseSize: 2.4,
-    floatAmp: 0.05,
+    baseSize: 2.7,
+    floatAmp: 0.055,
     floatSpeed: 1.25,
     driftScale: 0.75,
     swirl: 0.6,
-    opacity: 0.78,
+    opacity: 0.82,
     pixelRatio
   });
   const points = new THREE.Points(geom, mat);
@@ -359,11 +359,13 @@ export function createBeaconLayer(
   shape: BeaconShape,
   theme: TreeTheme,
   pixelRatio: number,
-  customText = '2026'
+  customText = '2026',
+  densityScale = 1
 ): ParticleLayer {
   const cfg = SCENE_CONFIG.tree;
   const isText = shape === 'text';
-  const n = isText ? 3800 : cfg.beaconCount;
+  const baseCount = isText ? 3400 : cfg.beaconCount;
+  const n = Math.max(900, Math.round(baseCount * densityScale));
   const sampled = sampleShapeMask(shape, n, customText);
 
   const pos = new Float32Array(n * 3);
@@ -397,7 +399,11 @@ export function createBeaconLayer(
 
     strength[i] = 0.3 + Math.random() * 0.55;
     phase[i] = Math.random() * Math.PI * 2;
-    sizes[i] = isText ? 0.72 + Math.random() * 0.28 : 0.8 + Math.random() * 0.55;
+    sizes[i] = isText
+      ? p.mist
+        ? 1.55 + Math.random() * 1.15
+        : 0.74 + Math.random() * 0.32
+      : 0.8 + Math.random() * 0.55;
 
     tmpColor.setHex(pickRandom(theme.beaconColors));
     col[i3] = tmpColor.r;
@@ -407,11 +413,12 @@ export function createBeaconLayer(
 
   const geom = createGeometryWithAttributes(pos, col, dir, strength, phase, sizes);
   const mat = createParticleMaterial({
-    baseSize: isText ? 1.72 : 2.5,
-    floatAmp: isText ? 0.007 : 0.025,
-    floatSpeed: 2.2,
+    baseSize: isText ? 2.15 : 2.85,
+    floatAmp: isText ? 0.013 : 0.028,
+    floatSpeed: 2.1,
     driftScale: 0.5,
-    swirl: isText ? 0.12 : 0.25,
+    swirl: isText ? 0.16 : 0.25,
+    opacity: isText ? 0.86 : 1.0,
     pixelRatio
   });
   const points = new THREE.Points(geom, mat);

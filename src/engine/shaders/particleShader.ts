@@ -49,6 +49,7 @@ const VERTEX_SHADER = /* glsl */ `
 
 const FRAGMENT_SHADER = /* glsl */ `
   uniform float uOpacity;
+  uniform float uGlowBoost;
   varying vec3 vColor;
 
   void main() {
@@ -56,10 +57,12 @@ const FRAGMENT_SHADER = /* glsl */ `
     float d = length(uv);
     if (d > 0.5) discard;
 
-    float halo = smoothstep(0.5, 0.06, d);
+    // Balanced luminous core + soft mist halo (avoids blowing out brightness)
+    float mist = smoothstep(0.5, 0.0, d);
+    float halo = exp(-d * d * 12.5);
     float core = smoothstep(0.2, 0.0, d);
-    float alpha = (halo * 0.32 + core * 0.24) * uOpacity;
-    vec3 finalColor = vColor * (0.78 + core * 0.42);
+    float alpha = (mist * 0.14 + halo * 0.28 + core * 0.20) * uOpacity * uGlowBoost;
+    vec3 finalColor = vColor * (0.76 + core * 0.42);
 
     gl_FragColor = vec4(finalColor, alpha);
   }
@@ -72,6 +75,7 @@ export interface ParticleMaterialOptions {
   driftScale?: number;
   swirl?: number;
   opacity?: number;
+  glowBoost?: number;
   pixelRatio: number;
 }
 
@@ -94,7 +98,8 @@ export function createParticleMaterial(opts: ParticleMaterialOptions): THREE.Sha
       uFloatSpeed: { value: opts.floatSpeed },
       uDriftScale: { value: opts.driftScale ?? 1.0 },
       uSwirl: { value: opts.swirl ?? 1.0 },
-      uOpacity: { value: opts.opacity ?? 1.0 }
+      uOpacity: { value: opts.opacity ?? 1.0 },
+      uGlowBoost: { value: opts.glowBoost ?? 1.0 }
     }
   });
 }

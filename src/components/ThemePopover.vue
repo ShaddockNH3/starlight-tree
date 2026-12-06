@@ -1,24 +1,28 @@
 <script setup lang="ts">
-import { Share2 } from 'lucide-vue-next';
+import { Palette, Share2 } from 'lucide-vue-next';
 import { onBeforeUnmount, onMounted } from 'vue';
-import { TREE_THEMES, type ThemeId } from '../config/themes';
+import { TREE_THEMES, type ThemeId, type TreeTheme } from '../config/themes';
 
 const props = defineProps<{
   open: boolean;
   currentTheme: ThemeId;
+  customSwatch: string;
   anchorRect: { left: number; bottom: number } | null;
 }>();
 
 const emit = defineEmits<{
-  select: [theme: ThemeId];
+  select: [theme: Exclude<ThemeId, 'custom'>];
+  openCustom: [];
   copyShare: [];
   close: [];
 }>();
 
-const themes = Object.values(TREE_THEMES);
+const themes = Object.values(TREE_THEMES) as Array<
+  TreeTheme & { id: Exclude<ThemeId, 'custom'> }
+>;
 
 function getMaxLeft(): number {
-  return typeof window !== 'undefined' ? window.innerWidth - 196 : 120;
+  return typeof window !== 'undefined' ? window.innerWidth - 204 : 120;
 }
 
 function handleKeydown(e: KeyboardEvent) {
@@ -48,7 +52,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div
       v-if="open && anchorRect"
-      class="fixed z-50 w-46 hud-glass rounded-2xl p-1.5 shadow-2xl space-y-1 text-xs"
+      class="fixed z-50 w-48 hud-glass rounded-2xl p-1.5 shadow-2xl space-y-1 text-xs"
       :style="{
         left: `${Math.max(12, Math.min(getMaxLeft(), anchorRect.left))}px`,
         bottom: `${anchorRect.bottom}px`
@@ -75,6 +79,23 @@ onBeforeUnmount(() => {
           <span>{{ theme.name }}</span>
         </span>
         <span v-if="theme.id === currentTheme" class="text-sky-300 text-xs">●</span>
+      </button>
+
+      <button
+        type="button"
+        class="w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2 transition cursor-pointer"
+        :class="
+          currentTheme === 'custom'
+            ? 'bg-white/18 text-white font-semibold'
+            : 'text-slate-200 hover:bg-white/10'
+        "
+        @click="emit('openCustom')"
+      >
+        <span class="flex items-center gap-2">
+          <Palette class="w-3.5 h-3.5 shrink-0" :style="{ color: customSwatch }" />
+          <span>自选配色 / 换芯…</span>
+        </span>
+        <span v-if="currentTheme === 'custom'" class="text-sky-300 text-xs">●</span>
       </button>
 
       <div class="border-t border-white/10 pt-1">

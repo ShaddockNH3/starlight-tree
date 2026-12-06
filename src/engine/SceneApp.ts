@@ -7,7 +7,6 @@ import {
   SCENE_CONFIG,
   TREE_THEMES,
   type BeaconShape,
-  type ThemeId,
   type TreeTheme
 } from '../config/themes';
 import { OrnamentsLayer } from './layers/OrnamentsLayer';
@@ -39,11 +38,17 @@ export interface SceneTelemetry {
   zoom: number;
 }
 
+function isMobileDevice(): boolean {
+  return (
+    window.innerWidth < 768 ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
+  );
+}
+
 function getDeviceDensityScale(): number {
-  const narrow = window.innerWidth < 640;
+  if (isMobileDevice()) return 0.5;
   const lowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
-  if (narrow) return 0.65;
-  if (lowCores) return 0.78;
+  if (lowCores) return 0.72;
   return 1.0;
 }
 
@@ -52,8 +57,10 @@ export class SceneApp {
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly composer: EffectComposer;
-  private readonly bloomPass: UnrealBloomPass;
+  private readonly composer: EffectComposer | null = null;
+  private readonly bloomPass: UnrealBloomPass | null = null;
+  private readonly usePostProcessing: boolean;
+  private readonly densityScale: number;
   private readonly clock = new THREE.Clock();
 
   private readonly tiltGroup = new THREE.Group();
@@ -72,7 +79,7 @@ export class SceneApp {
   private currentShape: BeaconShape;
   private currentText = '2026';
   private pixelRatio: number;
-  private maxDprCap = 2;
+  private maxDprCap: number;
   private cachedCameraDist: number = SCENE_CONFIG.camera.desktopPos.z;
   private rafId = 0;
   private paused = false;
@@ -114,16 +121,20 @@ export class SceneApp {
 
   constructor(
     canvas: HTMLCanvasElement,
-    initialTheme: ThemeId = 'ice',
+    initialTheme: TreeTheme = TREE_THEMES.ice,
     initialShape: BeaconShape = 'star',
     initialText = '2026',
     onTelemetry?: (telemetry: SceneTelemetry) => void
   ) {
     this.canvas = canvas;
-    this.currentTheme = TREE_THEMES[initialTheme];
+    this.currentTheme = initialTheme;
     this.currentShape = initialShape;
     this.currentText = initialText;
     this.onTelemetry = onTelemetry;
+    const mobile = isMobileDevice();
+    this.usePostProcessing = !mobile;
+    this.densityScale = getDeviceDensityScale();
+    this.maxDprCap = mobile ? 1.5 : 1.75;
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.maxDprCap);
 
     this.scene = new THREE.Scene();
@@ -159,14 +170,14 @@ export class SceneApp {
     dirLight.position.set(4, 9, 7);
     this.scene.add(dirLight);
 
-    this.coreLight = new THREE.PointLight(this.currentTheme.swatch, 3.2, 12);
+    this.coreLight = new THREE.PointLight(this.currentTheme.coreLightColor, 3.2, 12);
     this.coreLight.position.set(0, 3.0, 0);
     this.treeGroup.add(this.coreLight);
 
     this.tiltGroup.add(this.treeGroup);
     this.scene.add(this.tiltGroup);
 
-    const density = getDeviceDensityScale();
+    const density = this.densityScale;
     this.canopyLayer = createCanopyLayer(this.currentTheme, this.pixelRatio, density);
     this.trunkLayer = createTrunkLayer(this.currentTheme, this.pixelRatio);
     this.groundSnowLayer = createGroundSnowLayer(this.currentTheme, this.pixelRatio, density);
@@ -175,9 +186,22 @@ export class SceneApp {
       this.currentShape,
       this.currentTheme,
       this.pixelRatio,
-      this.currentText
+      this.currentText,
+      density
     );
     this.ornamentsLayer = new OrnamentsLayer(this.currentTheme);
+
+    // Boost shader soft halo directly when post-processing Bloom is bypassed on mobile GPUs
+    const glowBoost = this.usePostProcessing ? 1.0 : 1.24;
+    for (const layer of [
+      this.canopyLayer,
+      this.trunkLayer,
+      this.groundSnowLayer,
+      this.ambientSnowLayer,
+      this.beaconLayer
+    ]) {
+      layer.material.uniforms.uGlowBoost.value = glowBoost;
+    }
 
     this.beaconGroup.position.set(
       0,
@@ -195,18 +219,20 @@ export class SceneApp {
     );
     this.scene.add(this.ambientSnowLayer.points);
 
-    // Post-processing with half-resolution UnrealBloomPass to keep fill-rate light
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.setPixelRatio(this.pixelRatio);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
-      this.currentTheme.bloomStrength,
-      this.currentTheme.bloomRadius,
-      this.currentTheme.bloomThreshold
-    );
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
+    // Desktop uses half-resolution UnrealBloomPass; mobile renders in 1 fast direct pass (0 FBO switches)
+    if (this.usePostProcessing) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.setPixelRatio(this.pixelRatio);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
+        this.currentTheme.bloomStrength,
+        this.currentTheme.bloomRadius,
+        this.currentTheme.bloomThreshold
+      );
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+    }
 
     window.addEventListener('resize', this.handleResize);
     this.animate();
@@ -216,15 +242,16 @@ export class SceneApp {
     Object.assign(this.inputState, next);
   }
 
-  setTheme(themeId: ThemeId): void {
-    const next = TREE_THEMES[themeId];
+  setTheme(next: TreeTheme): void {
     this.currentTheme = next;
     this.scene.background = new THREE.Color(next.backgroundHex);
-    this.coreLight.color.set(next.swatch);
+    this.coreLight.color.setHex(next.coreLightColor);
 
-    this.bloomPass.strength = next.bloomStrength;
-    this.bloomPass.radius = next.bloomRadius;
-    this.bloomPass.threshold = next.bloomThreshold;
+    if (this.bloomPass) {
+      this.bloomPass.strength = next.bloomStrength;
+      this.bloomPass.radius = next.bloomRadius;
+      this.bloomPass.threshold = next.bloomThreshold;
+    }
 
     this.canopyLayer.recolor(next);
     this.trunkLayer.recolor(next);
@@ -232,6 +259,20 @@ export class SceneApp {
     this.ambientSnowLayer.recolor(next);
     this.beaconLayer.recolor(next);
     this.ornamentsLayer.recolor(next);
+  }
+
+  setHaze(haze: number): void {
+    const baseBoost = this.usePostProcessing ? 1.0 : 1.24;
+    const boost = baseBoost * Math.max(0.65, Math.min(1.45, haze));
+    for (const layer of [
+      this.canopyLayer,
+      this.trunkLayer,
+      this.groundSnowLayer,
+      this.ambientSnowLayer,
+      this.beaconLayer
+    ]) {
+      layer.material.uniforms.uGlowBoost.value = boost;
+    }
   }
 
   setBeaconShape(shape: BeaconShape, customText?: string): void {
@@ -247,8 +288,10 @@ export class SceneApp {
       shape,
       this.currentTheme,
       this.pixelRatio,
-      this.currentText
+      this.currentText,
+      this.densityScale
     );
+    this.beaconLayer.material.uniforms.uGlowBoost.value = this.usePostProcessing ? 1.0 : 1.24;
     this.beaconGroup.add(this.beaconLayer.points);
   }
 
@@ -299,12 +342,14 @@ export class SceneApp {
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.maxDprCap);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(width, height);
-    this.composer.setPixelRatio(this.pixelRatio);
-    this.composer.setSize(width, height);
-    this.bloomPass.setSize(
-      Math.max(1, Math.floor(width / 2)),
-      Math.max(1, Math.floor(height / 2))
-    );
+    if (this.composer && this.bloomPass) {
+      this.composer.setPixelRatio(this.pixelRatio);
+      this.composer.setSize(width, height);
+      this.bloomPass.setSize(
+        Math.max(1, Math.floor(width / 2)),
+        Math.max(1, Math.floor(height / 2))
+      );
+    }
 
     for (const layer of [
       this.canopyLayer,
@@ -424,7 +469,11 @@ export class SceneApp {
 
     this.coreLight.intensity = 2.8 + this.currentAudio * 3.0 + this.currentExplode * 1.4;
 
-    this.composer.render();
+    if (this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
 
     if (this.onTelemetry && t - this.lastTelemetryTime > 0.12) {
       this.lastTelemetryTime = t;
@@ -445,7 +494,7 @@ export class SceneApp {
     this.ambientSnowLayer.dispose();
     this.beaconLayer.dispose();
     this.ornamentsLayer.dispose();
-    this.composer.dispose();
+    this.composer?.dispose();
     this.renderer.dispose();
   }
 }

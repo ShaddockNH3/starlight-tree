@@ -24,6 +24,15 @@
   border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
+/* Avoid expensive per-frame compositor blur over 60fps WebGL canvas on mobile GPUs */
+@media (max-width: 639px) {
+  .hud-glass {
+    background: rgba(10, 18, 34, 0.86);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 .hud-chip {
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.12);

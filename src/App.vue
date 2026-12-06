@@ -21,10 +21,19 @@ import {
   X
 } from 'lucide-vue-next';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import CustomPalettePopover from './components/CustomPalettePopover.vue';
 import DockPopovers from './components/DockPopovers.vue';
 import OnboardingCard from './components/OnboardingCard.vue';
 import ThemePopover from './components/ThemePopover.vue';
-import { TREE_THEMES, type BeaconShape, type ThemeId } from './config/themes';
+import {
+  DEFAULT_CUSTOM_PALETTE,
+  TREE_THEMES,
+  buildCustomTheme,
+  type BeaconShape,
+  type CustomPaletteInput,
+  type ThemeId,
+  type TreeTheme
+} from './config/themes';
 import { SceneApp } from './engine/SceneApp';
 import { AudioReactive, type AudioSourceMode } from './input/AudioReactive';
 import type { HandTracker } from './input/HandTracker';
@@ -32,19 +41,47 @@ import { PointerController } from './input/PointerController';
 import { CanvasRecorder } from './utils/canvasRecorder';
 
 const ONBOARDING_STORAGE_KEY = 'starlight-tree-onboarded-v1';
+const CUSTOM_PALETTE_KEY = 'starlight-tree-custom-palette-v1';
 
-function readInitialParams(): { theme: ThemeId; shape: BeaconShape; text: string } {
+function loadSavedPalette(): CustomPaletteInput {
+  try {
+    const raw = localStorage.getItem(CUSTOM_PALETTE_KEY);
+    if (!raw) return { ...DEFAULT_CUSTOM_PALETTE };
+    const parsed = JSON.parse(raw) as Partial<CustomPaletteInput>;
+    return { ...DEFAULT_CUSTOM_PALETTE, ...parsed };
+  } catch {
+    return { ...DEFAULT_CUSTOM_PALETTE };
+  }
+}
+
+function readInitialParams(): {
+  theme: ThemeId;
+  shape: BeaconShape;
+  text: string;
+  customPalette: CustomPaletteInput;
+} {
   const params = new URLSearchParams(window.location.search);
   const rawTheme = params.get('theme') as ThemeId | null;
   const rawShape = params.get('shape') as BeaconShape | null;
   const rawText = params.get('text');
 
-  const theme: ThemeId = rawTheme && rawTheme in TREE_THEMES ? rawTheme : 'ice';
+  const savedPalette = loadSavedPalette();
+  const customPalette: CustomPaletteInput = {
+    leafHex: params.get('leaf') || savedPalette.leafHex,
+    ornamentHex: params.get('orn') || savedPalette.ornamentHex,
+    coreHex: params.get('core') || savedPalette.coreHex,
+    beaconHex: params.get('beacon') || savedPalette.beaconHex,
+    skyHex: params.get('sky') || savedPalette.skyHex,
+    haze: Number(params.get('haze')) || savedPalette.haze
+  };
+
+  const validThemes: ThemeId[] = ['ice', 'gold', 'aurora', 'sakura', 'custom'];
+  const theme: ThemeId = rawTheme && validThemes.includes(rawTheme) ? rawTheme : 'ice';
   const validShapes: BeaconShape[] = ['star', 'heart', 'snow', 'text'];
   const shape: BeaconShape = rawShape && validShapes.includes(rawShape) ? rawShape : 'star';
   const text = rawText ? rawText.trim().slice(0, 14) || '2026' : '2026';
 
-  return { theme, shape, text };
+  return { theme, shape, text, customPalette };
 }
 
 const initialParams = readInitialParams();
@@ -57,11 +94,13 @@ const textBtnRef = ref<HTMLButtonElement | null>(null);
 const audioBtnRef = ref<HTMLButtonElement | null>(null);
 
 const currentTheme = ref<ThemeId>(initialParams.theme);
+const customPalette = ref<CustomPaletteInput>(initialParams.customPalette);
 const currentShape = ref<BeaconShape>(initialParams.shape);
 const customText = ref(initialParams.text);
 const showOnboarding = ref(false);
 
 const themeMenuOpen = ref(false);
+const customMenuOpen = ref(false);
 const textMenuOpen = ref(false);
 const audioMenuOpen = ref(false);
 const themeAnchorRect = ref<{ left: number; bottom: number } | null>(null);
@@ -90,7 +129,11 @@ let noticeTimer: number | null = null;
 const recorder = new CanvasRecorder();
 
 const canRecord = CanvasRecorder.isSupported();
-const activeThemeMeta = computed(() => TREE_THEMES[currentTheme.value]);
+const activeThemeMeta = computed<TreeTheme>(() =>
+  currentTheme.value === 'custom'
+    ? buildCustomTheme(customPalette.value)
+    : TREE_THEMES[currentTheme.value]
+);
 const audioActive = computed(() => audioMode.value !== 'none');
 
 const statusDotClass = computed(() => {
@@ -124,6 +167,19 @@ function syncUrlParams() {
   } else {
     url.searchParams.delete('text');
   }
+  if (currentTheme.value === 'custom') {
+    const p = customPalette.value;
+    url.searchParams.set('leaf', p.leafHex);
+    url.searchParams.set('orn', p.ornamentHex);
+    url.searchParams.set('core', p.coreHex);
+    url.searchParams.set('beacon', p.beaconHex);
+    url.searchParams.set('sky', p.skyHex);
+    url.searchParams.set('haze', String(p.haze));
+  } else {
+    for (const k of ['leaf', 'orn', 'core', 'beacon', 'sky', 'haze']) {
+      url.searchParams.delete(k);
+    }
+  }
   window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
@@ -151,6 +207,7 @@ function showNotice(msg: string, autoClearMs = 0) {
 
 function closeAllPopovers() {
   themeMenuOpen.value = false;
+  customMenuOpen.value = false;
   textMenuOpen.value = false;
   audioMenuOpen.value = false;
 }
@@ -316,10 +373,42 @@ function toggleRecording() {
   }
 }
 
-function selectTheme(id: ThemeId) {
+function selectTheme(id: Exclude<ThemeId, 'custom'>) {
   currentTheme.value = id;
   themeMenuOpen.value = false;
-  sceneApp?.setTheme(id);
+  sceneApp?.setTheme(TREE_THEMES[id]);
+  sceneApp?.setHaze(1.0);
+  syncUrlParams();
+}
+
+function openCustomPalette() {
+  if (themeBtnRef.value) {
+    const rect = themeBtnRef.value.getBoundingClientRect();
+    themeAnchorRect.value = {
+      left: rect.left,
+      bottom: window.innerHeight - rect.top + 10
+    };
+  }
+  closeAllPopovers();
+  currentTheme.value = 'custom';
+  const built = buildCustomTheme(customPalette.value);
+  sceneApp?.setTheme(built);
+  sceneApp?.setHaze(customPalette.value.haze);
+  customMenuOpen.value = true;
+  syncUrlParams();
+}
+
+function updateCustomPalette(next: CustomPaletteInput) {
+  customPalette.value = next;
+  currentTheme.value = 'custom';
+  const built = buildCustomTheme(next);
+  sceneApp?.setTheme(built);
+  sceneApp?.setHaze(next.haze);
+  try {
+    localStorage.setItem(CUSTOM_PALETTE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
   syncUrlParams();
 }
 
@@ -411,13 +500,16 @@ onMounted(() => {
   try {
     sceneApp = new SceneApp(
       canvas,
-      currentTheme.value,
+      activeThemeMeta.value,
       currentShape.value,
       customText.value,
       (telemetry) => {
         explodePct.value = telemetry.explodePct;
       }
     );
+    if (currentTheme.value === 'custom') {
+      sceneApp.setHaze(customPalette.value.haze);
+    }
   } catch (err) {
     console.error('WebGL initialization failed:', err);
     webglError.value = '当前设备或浏览器未开启 WebGL，无法渲染星光粒子场景。';
@@ -454,6 +546,7 @@ onMounted(() => {
   });
 
   document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('resize', closeAllPopovers);
 
   try {
     showOnboarding.value = localStorage.getItem(ONBOARDING_STORAGE_KEY) !== '1';
@@ -464,6 +557,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', handleVisibilityChange);
+  window.removeEventListener('resize', closeAllPopovers);
   if (noticeTimer !== null) window.clearTimeout(noticeTimer);
   recorder.stop();
   audioReactive?.stop();
@@ -778,10 +872,20 @@ onBeforeUnmount(() => {
     <ThemePopover
       :open="themeMenuOpen"
       :current-theme="currentTheme"
+      :custom-swatch="customPalette.coreHex"
       :anchor-rect="themeAnchorRect"
       @select="selectTheme"
+      @open-custom="openCustomPalette"
       @copy-share="copyShareLink"
       @close="themeMenuOpen = false"
+    />
+
+    <CustomPalettePopover
+      :open="customMenuOpen"
+      :palette="customPalette"
+      :anchor-rect="themeAnchorRect"
+      @update="updateCustomPalette"
+      @close="customMenuOpen = false"
     />
 
     <DockPopovers
