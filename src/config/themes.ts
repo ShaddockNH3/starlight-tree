@@ -6,6 +6,8 @@ export interface TreeTheme {
   name: string;
   swatch: string;
   backgroundHex: number;
+  skyCenterCss: string;
+  skyEdgeCss: string;
   backdropCss: string;
   leafColors: number[];
   ornamentColors: number[];
@@ -100,8 +102,9 @@ export function buildCustomTheme(input: CustomPaletteInput): TreeTheme {
   const orn = parseHexColor(input.ornamentHex, 0xff4b81);
   const core = parseHexColor(input.coreHex, 0x38bdf8);
   const beacon = parseHexColor(input.beaconHex, 0xffe7a3);
-  const sky = parseHexColor(input.skyHex, 0x050c16);
-  const centerGlow = `#${shiftHexColor(sky, 0, 0.08).toString(16).padStart(6, '0')}`;
+  const sky = parseHexColor(input.skyHex, 0x0a1930);
+  const centerGlow = `#${shiftHexColor(sky, 0, 0.14).toString(16).padStart(6, '0')}`;
+  const edgeDark = `#${shiftHexColor(sky, 0, -0.04).toString(16).padStart(6, '0')}`;
   const haze = Math.max(0.5, Math.min(1.6, input.haze));
 
   return {
@@ -109,7 +112,9 @@ export function buildCustomTheme(input: CustomPaletteInput): TreeTheme {
     name: '自选配色',
     swatch: input.coreHex,
     backgroundHex: sky,
-    backdropCss: `radial-gradient(circle at 50% 42%, ${centerGlow} 0%, ${input.skyHex} 72%)`,
+    skyCenterCss: centerGlow,
+    skyEdgeCss: edgeDark,
+    backdropCss: `radial-gradient(circle at 50% 42%, ${centerGlow} 0%, ${edgeDark} 72%)`,
     leafColors: [
       leaf,
       shiftHexColor(leaf, -0.04, -0.08),
@@ -141,8 +146,10 @@ export const TREE_THEMES: Record<Exclude<ThemeId, 'custom'>, TreeTheme> = {
     id: 'ice',
     name: '冰蓝星夜',
     swatch: '#38bdf8',
-    backgroundHex: 0x050c16,
-    backdropCss: 'radial-gradient(circle at 50% 42%, #0c1f3d 0%, #050c16 72%)',
+    backgroundHex: 0x071224,
+    skyCenterCss: '#14315c',
+    skyEdgeCss: '#040a14',
+    backdropCss: 'radial-gradient(circle at 50% 42%, #14315c 0%, #040a14 72%)',
     leafColors: [0x7bc6ff, 0x5aa6ff, 0x8fd1ff, 0xc7e8ff],
     ornamentColors: [0xff4b81, 0xffc857, 0x4deeea, 0xffffa1, 0xc792ea, 0xff9a00],
     trunkColor: 0x7ba6c8,
@@ -157,8 +164,10 @@ export const TREE_THEMES: Record<Exclude<ThemeId, 'custom'>, TreeTheme> = {
     id: 'gold',
     name: '暖金圣诞',
     swatch: '#fbbf24',
-    backgroundHex: 0x090704,
-    backdropCss: 'radial-gradient(circle at 50% 42%, #241a0b 0%, #090704 72%)',
+    backgroundHex: 0x120c06,
+    skyCenterCss: '#33220d',
+    skyEdgeCss: '#080503',
+    backdropCss: 'radial-gradient(circle at 50% 42%, #33220d 0%, #080503 72%)',
     leafColors: [0x34d399, 0x10b981, 0x6ee7b7, 0xfde68a],
     ornamentColors: [0xf43f5e, 0xfbbf24, 0xffffff, 0xfb923c, 0xfde047],
     trunkColor: 0xa16207,
@@ -173,8 +182,10 @@ export const TREE_THEMES: Record<Exclude<ThemeId, 'custom'>, TreeTheme> = {
     id: 'aurora',
     name: '极光星云',
     swatch: '#e879f9',
-    backgroundHex: 0x070512,
-    backdropCss: 'radial-gradient(circle at 50% 42%, #1d113a 0%, #070512 72%)',
+    backgroundHex: 0x0e0821,
+    skyCenterCss: '#291654',
+    skyEdgeCss: '#060410',
+    backdropCss: 'radial-gradient(circle at 50% 42%, #291654 0%, #060410 72%)',
     leafColors: [0xa78bfa, 0x38bdf8, 0xf0abfc, 0x5eead4],
     ornamentColors: [0x2dd4bf, 0xf472b6, 0xfde047, 0x818cf8, 0xffffff],
     trunkColor: 0x7c3aed,
@@ -189,8 +200,10 @@ export const TREE_THEMES: Record<Exclude<ThemeId, 'custom'>, TreeTheme> = {
     id: 'sakura',
     name: '樱粉星愿',
     swatch: '#fda4af',
-    backgroundHex: 0x0d060b,
-    backdropCss: 'radial-gradient(circle at 50% 42%, #2c1222 0%, #0d060b 72%)',
+    backgroundHex: 0x180913,
+    skyCenterCss: '#421832',
+    skyEdgeCss: '#0b0509',
+    backdropCss: 'radial-gradient(circle at 50% 42%, #421832 0%, #0b0509 72%)',
     leafColors: [0xfda4af, 0xf472b6, 0xffe4e6, 0xfbcfe8],
     ornamentColors: [0xfef08a, 0xffffff, 0xfb7185, 0xf0abfc, 0xfde68a],
     trunkColor: 0xbe185d,

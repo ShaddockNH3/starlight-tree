@@ -76,6 +76,7 @@ export class SceneApp {
   private ornamentsLayer: OrnamentsLayer;
 
   private currentTheme: TreeTheme;
+  private backdropTexture: THREE.CanvasTexture | null = null;
   private currentShape: BeaconShape;
   private currentText = '2026';
   private pixelRatio: number;
@@ -138,7 +139,7 @@ export class SceneApp {
     this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.maxDprCap);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(this.currentTheme.backgroundHex);
+    this.updateSkyBackdrop(this.currentTheme);
 
     const width = window.innerWidth;
     const height = window.innerHeight;
@@ -244,7 +245,7 @@ export class SceneApp {
 
   setTheme(next: TreeTheme): void {
     this.currentTheme = next;
-    this.scene.background = new THREE.Color(next.backgroundHex);
+    this.updateSkyBackdrop(next);
     this.coreLight.color.setHex(next.coreLightColor);
 
     if (this.bloomPass) {
@@ -316,6 +317,37 @@ export class SceneApp {
 
   getCanvas(): HTMLCanvasElement {
     return this.canvas;
+  }
+
+  private updateSkyBackdrop(theme: TreeTheme): void {
+    const size = 256;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      this.scene.background = new THREE.Color(theme.backgroundHex);
+      return;
+    }
+
+    const grad = ctx.createRadialGradient(
+      size * 0.5,
+      size * 0.44,
+      size * 0.04,
+      size * 0.5,
+      size * 0.5,
+      size * 0.72
+    );
+    grad.addColorStop(0, theme.skyCenterCss);
+    grad.addColorStop(1, theme.skyEdgeCss);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    const nextTex = new THREE.CanvasTexture(canvas);
+    nextTex.colorSpace = THREE.SRGBColorSpace;
+    this.backdropTexture?.dispose();
+    this.backdropTexture = nextTex;
+    this.scene.background = nextTex;
   }
 
   private recomputeCameraProjection(width: number, height: number): void {
@@ -494,6 +526,7 @@ export class SceneApp {
     this.ambientSnowLayer.dispose();
     this.beaconLayer.dispose();
     this.ornamentsLayer.dispose();
+    this.backdropTexture?.dispose();
     this.composer?.dispose();
     this.renderer.dispose();
   }

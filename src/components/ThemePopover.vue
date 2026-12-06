@@ -93,7 +93,7 @@ onBeforeUnmount(() => {
       >
         <span class="flex items-center gap-2">
           <Palette class="w-3.5 h-3.5 shrink-0" :style="{ color: customSwatch }" />
-          <span>自选配色 / 换芯…</span>
+          <span>自选配色</span>
         </span>
         <span v-if="currentTheme === 'custom'" class="text-sky-300 text-xs">●</span>
       </button>
