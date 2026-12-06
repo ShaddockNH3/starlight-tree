@@ -39,16 +39,15 @@ export interface SceneTelemetry {
 }
 
 function isMobileDevice(): boolean {
-  return (
-    window.innerWidth < 768 ||
-    (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches)
-  );
+  const coarse =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return coarse || window.innerWidth < 520;
 }
 
 function getDeviceDensityScale(): number {
-  if (isMobileDevice()) return 0.5;
+  if (isMobileDevice()) return 0.58;
   const lowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
-  if (lowCores) return 0.72;
+  if (lowCores) return 0.78;
   return 1.0;
 }
 
@@ -188,12 +187,12 @@ export class SceneApp {
       this.currentTheme,
       this.pixelRatio,
       this.currentText,
-      density
+      mobile ? 0.78 : density
     );
     this.ornamentsLayer = new OrnamentsLayer(this.currentTheme);
 
     // Boost shader soft halo directly when post-processing Bloom is bypassed on mobile GPUs
-    const glowBoost = this.usePostProcessing ? 1.0 : 1.24;
+    const glowBoost = this.usePostProcessing ? 1.08 : 1.48;
     for (const layer of [
       this.canopyLayer,
       this.trunkLayer,
@@ -263,7 +262,7 @@ export class SceneApp {
   }
 
   setHaze(haze: number): void {
-    const baseBoost = this.usePostProcessing ? 1.0 : 1.24;
+    const baseBoost = this.usePostProcessing ? 1.08 : 1.48;
     const boost = baseBoost * Math.max(0.65, Math.min(1.45, haze));
     for (const layer of [
       this.canopyLayer,
@@ -290,9 +289,9 @@ export class SceneApp {
       this.currentTheme,
       this.pixelRatio,
       this.currentText,
-      this.densityScale
+      isMobileDevice() ? 0.78 : this.densityScale
     );
-    this.beaconLayer.material.uniforms.uGlowBoost.value = this.usePostProcessing ? 1.0 : 1.24;
+    this.beaconLayer.material.uniforms.uGlowBoost.value = this.usePostProcessing ? 1.08 : 1.48;
     this.beaconGroup.add(this.beaconLayer.points);
   }
 

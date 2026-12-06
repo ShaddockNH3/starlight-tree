@@ -87,7 +87,7 @@ export function createCanopyLayer(
 
   const geom = createGeometryWithAttributes(pos, col, dir, strength, phase, sizes);
   const mat = createParticleMaterial({
-    baseSize: 3.5,
+    baseSize: 3.9,
     floatAmp: 0.085,
     floatSpeed: 1.4,
     driftScale: 1.0,
@@ -167,7 +167,7 @@ export function createTrunkLayer(theme: TreeTheme, pixelRatio: number): Particle
 
   const geom = createGeometryWithAttributes(pos, col, dir, strength, phase, sizes);
   const mat = createParticleMaterial({
-    baseSize: 2.9,
+    baseSize: 3.2,
     floatAmp: 0.035,
     floatSpeed: 1.8,
     driftScale: 0.7,
@@ -245,12 +245,12 @@ export function createGroundSnowLayer(
 
   const geom = createGeometryWithAttributes(pos, col, dir, strength, phase, sizes);
   const mat = createParticleMaterial({
-    baseSize: 2.7,
+    baseSize: 3.0,
     floatAmp: 0.055,
     floatSpeed: 1.25,
     driftScale: 0.75,
     swirl: 0.6,
-    opacity: 0.82,
+    opacity: 0.86,
     pixelRatio
   });
   const points = new THREE.Points(geom, mat);
@@ -413,12 +413,12 @@ export function createBeaconLayer(
 
   const geom = createGeometryWithAttributes(pos, col, dir, strength, phase, sizes);
   const mat = createParticleMaterial({
-    baseSize: isText ? 2.15 : 2.85,
+    baseSize: isText ? 2.25 : 3.0,
     floatAmp: isText ? 0.013 : 0.028,
     floatSpeed: 2.1,
     driftScale: 0.5,
     swirl: isText ? 0.16 : 0.25,
-    opacity: isText ? 0.86 : 1.0,
+    opacity: isText ? 0.9 : 1.0,
     pixelRatio
   });
   const points = new THREE.Points(geom, mat);

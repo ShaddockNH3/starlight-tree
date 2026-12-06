@@ -57,12 +57,12 @@ const FRAGMENT_SHADER = /* glsl */ `
     float d = length(uv);
     if (d > 0.5) discard;
 
-    // Balanced luminous core + soft mist halo (avoids blowing out brightness)
+    // Balanced luminous core + soft mist halo
     float mist = smoothstep(0.5, 0.0, d);
-    float halo = exp(-d * d * 12.5);
+    float halo = exp(-d * d * 11.5);
     float core = smoothstep(0.2, 0.0, d);
-    float alpha = (mist * 0.14 + halo * 0.28 + core * 0.20) * uOpacity * uGlowBoost;
-    vec3 finalColor = vColor * (0.76 + core * 0.42);
+    float alpha = (mist * 0.19 + halo * 0.34 + core * 0.24) * uOpacity * uGlowBoost;
+    vec3 finalColor = vColor * (0.84 + core * 0.46);
 
     gl_FragColor = vec4(finalColor, alpha);
   }

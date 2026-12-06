@@ -24,13 +24,13 @@ export class OrnamentsLayer {
     const cfg = SCENE_CONFIG.tree;
     const count = cfg.ornamentCount;
 
-    this.geometry = new THREE.SphereGeometry(0.105, 16, 16);
+    this.geometry = new THREE.SphereGeometry(0.072, 14, 14);
     this.material = new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      emissive: 0x1e293b,
-      emissiveIntensity: 0.85,
-      metalness: 0.45,
-      roughness: 0.2
+      emissive: 0x334155,
+      emissiveIntensity: 0.9,
+      metalness: 0.28,
+      roughness: 0.18
     });
 
     this.mesh = new THREE.InstancedMesh(this.geometry, this.material, count);
@@ -53,7 +53,7 @@ export class OrnamentsLayer {
         dir,
         strength: 1.0 + Math.random() * 1.4,
         phase: Math.random() * Math.PI * 2,
-        scale: 0.85 + Math.random() * 0.35
+        scale: 0.8 + Math.random() * 0.32
       });
 
       this.dummy.position.copy(base);
