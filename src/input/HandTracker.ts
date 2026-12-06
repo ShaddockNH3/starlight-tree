@@ -6,8 +6,9 @@ export interface HandTrackingFrame {
   ratio: number;
   zoom: number;
   explode: number;
-  panX: number;
-  panY: number;
+  yawOffset: number;
+  pitchOffset: number;
+  angleDeg: number;
 }
 
 export interface HandTrackerCallbacks {
@@ -79,6 +80,8 @@ export class HandTracker {
   private rafId = 0;
   private running = false;
   private lastVideoTime = -1;
+  private lastLoopTs = 0;
+  private currentYaw = 0;
   private callbacks: HandTrackerCallbacks;
 
   constructor(callbacks: HandTrackerCallbacks) {
@@ -191,7 +194,11 @@ export class HandTracker {
     }
     this.lastVideoTime = video.currentTime;
 
-    const result = this.landmarker.detectForVideo(video, performance.now());
+    const now = performance.now();
+    const dt = this.lastLoopTs > 0 ? Math.min(0.08, (now - this.lastLoopTs) / 1000) : 0.016;
+    this.lastLoopTs = now;
+
+    const result = this.landmarker.detectForVideo(video, now);
     const hands = result.landmarks ?? [];
 
     if (this.previewCanvas) {
@@ -207,18 +214,18 @@ export class HandTracker {
         ratio: 0,
         zoom: 1.0,
         explode: 0,
-        panX: 0,
-        panY: 0
+        yawOffset: this.currentYaw,
+        pitchOffset: 0,
+        angleDeg: Math.round(((this.currentYaw * 180) / Math.PI) % 360)
       });
       return;
     }
 
     const w = video.videoWidth || 640;
     const h = video.videoHeight || 480;
-    const g = SCENE_CONFIG.gesture;
 
     if (hands.length >= 2) {
-      // Two-hand mode: midpoint pans, normalized inter-hand span scales and bursts
+      // Two-hand mode: steering-wheel tilt spins 360 continuously, inter-hand span scales and bursts
       const h1 = hands[0];
       const h2 = hands[1];
       const p1 = h1[9];
@@ -229,25 +236,35 @@ export class HandTracker {
       const avgPalm = Math.max(1, (palm1 + palm2) * 0.5);
 
       const span = Math.hypot((p1.x - p2.x) * w, (p1.y - p2.y) * h);
-      // Map two-hand span (~1.2 to 4.2 palm lengths) into the same normalized ratio space
       const normalizedRatio = 0.35 + clamp01((span / avgPalm - 1.1) / 3.0) * 0.92;
       const { zoom, explode } = mapRatioToControls(normalizedRatio);
 
-      const midX = 1 - (p1.x + p2.x) * 0.5;
+      // Sort left-to-right in mirrored space so steering tilt direction is consistent
+      const m1x = 1 - p1.x;
+      const m2x = 1 - p2.x;
+      const [left, right] = m1x <= m2x ? [{ x: m1x, y: p1.y }, { x: m2x, y: p2.y }] : [{ x: m2x, y: p2.y }, { x: m1x, y: p1.y }];
+
+      const tilt = Math.atan2(right.y - left.y, Math.max(0.08, right.x - left.x));
+      const deadzone = 0.11;
+      const effectiveTilt = Math.abs(tilt) > deadzone ? tilt - Math.sign(tilt) * deadzone : 0;
+      this.currentYaw -= effectiveTilt * dt * 2.4;
+
       const midY = (p1.y + p2.y) * 0.5;
+      const pitchOffset = Math.max(-0.45, Math.min(0.45, (0.5 - midY) * 0.85));
 
       this.callbacks.onFrame({
         handCount: 2,
         ratio: Number(normalizedRatio.toFixed(2)),
         zoom,
         explode,
-        panX: (midX - 0.5) * 2 * g.panRangeX,
-        panY: (0.5 - midY) * 2 * g.panRangeY
+        yawOffset: this.currentYaw,
+        pitchOffset,
+        angleDeg: Math.round((((-this.currentYaw * 180) / Math.PI) % 360 + 360) % 360)
       });
       return;
     }
 
-    // Single-hand mode: thumb(4)-index(8) distance normalized by wrist(0)-middleMCP(9) palm length
+    // Single-hand mode: palm horizontal sweep rotates 360°, vertical height tilts pitch, pinch zooms & bursts
     const hand = hands[0];
     const thumb = hand[4];
     const index = hand[8];
@@ -260,14 +277,17 @@ export class HandTracker {
 
     const { zoom, explode } = mapRatioToControls(ratio);
     const mirroredX = 1 - midMcp.x;
+    this.currentYaw = -(mirroredX - 0.5) * Math.PI * 2;
+    const pitchOffset = Math.max(-0.45, Math.min(0.45, (0.5 - midMcp.y) * 0.85));
 
     this.callbacks.onFrame({
       handCount: 1,
       ratio: Number(ratio.toFixed(2)),
       zoom,
       explode,
-      panX: (mirroredX - 0.5) * 2 * g.panRangeX,
-      panY: (0.5 - midMcp.y) * 2 * g.panRangeY
+      yawOffset: this.currentYaw,
+      pitchOffset,
+      angleDeg: Math.round((((-this.currentYaw * 180) / Math.PI) % 360 + 360) % 360)
     });
   };
 

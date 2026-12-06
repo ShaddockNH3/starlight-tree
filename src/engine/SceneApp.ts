@@ -22,6 +22,7 @@ import {
 
 export interface SceneInputState {
   hasInput: boolean;
+  handActive: boolean;
   targetZoom: number;
   targetExplode: number;
   targetPanX: number;
@@ -71,9 +72,11 @@ export class SceneApp {
   private autoRotate = true;
   private spinAngle = 0.0;
   private lastElapsed = 0.0;
+  private lastHandActiveTime = -10;
 
   private inputState: SceneInputState = {
     hasInput: false,
+    handActive: false,
     targetZoom: 1.0,
     targetExplode: 0.0,
     targetPanX: 0.0,
@@ -285,14 +288,21 @@ export class SceneApp {
     this.currentPanY += 0.16 * (goalPanY - this.currentPanY);
     this.currentAudio += 0.25 * (inp.audioLevel - this.currentAudio);
 
-    if (this.autoRotate) {
+    if (inp.handActive) {
+      this.lastHandActiveTime = t;
+    }
+    const handGracePeriod = t - this.lastHandActiveTime < 1.5;
+
+    if (this.autoRotate && !inp.handActive && !handGracePeriod) {
       this.spinAngle += dt * 0.22;
     }
 
-    // Gentle idle orbital drift combined with user 360-degree drag yaw/pitch
-    const idleYaw = this.autoRotate ? Math.sin(t * 0.22) * 0.12 : 0;
-    this.currentYaw += 0.12 * (idleYaw + inp.orbitYawOffset - this.currentYaw);
-    this.currentPitch += 0.12 * (inp.orbitPitchOffset - this.currentPitch);
+    // Hand rotation takes over immediately without idle wobble; resumes smoothly 1.5s after hand leaves
+    const idleYaw = this.autoRotate && !inp.handActive && !handGracePeriod ? Math.sin(t * 0.22) * 0.12 : 0;
+    const targetYaw = inp.handActive || handGracePeriod ? inp.orbitYawOffset : idleYaw + inp.orbitYawOffset;
+    const targetPitch = inp.handActive || handGracePeriod ? inp.orbitPitchOffset : inp.orbitPitchOffset;
+    this.currentYaw += 0.12 * (targetYaw - this.currentYaw);
+    this.currentPitch += 0.12 * (targetPitch - this.currentPitch);
 
     this.updateCameraFraming(
       window.innerWidth,

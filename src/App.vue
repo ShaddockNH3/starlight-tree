@@ -44,6 +44,7 @@ const cameraState = ref<'off' | 'loading' | 'active' | 'error'>('off');
 const handDetected = ref(false);
 const handCount = ref(0);
 const handRatio = ref(0);
+const handAngleDeg = ref(0);
 const explodePct = ref(0);
 const audioActive = ref(false);
 const autoRotate = ref(true);
@@ -136,8 +137,11 @@ function disableCamera() {
   cameraState.value = 'off';
   handDetected.value = false;
   handCount.value = 0;
+  handAngleDeg.value = 0;
   sceneApp?.setInputState({
     hasInput: false,
+    handActive: false,
+    orbitPitchOffset: 0,
     targetPanX: 0,
     targetPanY: 0,
     targetZoom: 1,
@@ -252,6 +256,7 @@ onMounted(() => {
     if (cameraState.value === 'active' && handDetected.value) return;
     sceneApp?.setInputState({
       hasInput: p.active,
+      handActive: false,
       targetZoom: p.zoom,
       targetExplode: p.explode,
       orbitYawOffset: p.yawOffset,
@@ -266,6 +271,7 @@ onMounted(() => {
       if (status === 'error') {
         cameraState.value = 'error';
         handDetected.value = false;
+        sceneApp?.setInputState({ handActive: false });
         if (message) showNotice(message);
       } else if (status === 'ready') {
         cameraState.value = 'active';
@@ -275,18 +281,23 @@ onMounted(() => {
       handDetected.value = frame.handCount > 0;
       handCount.value = frame.handCount;
       handRatio.value = frame.ratio;
+      handAngleDeg.value = frame.angleDeg;
 
       if (frame.handCount > 0) {
         sceneApp?.setInputState({
           hasInput: true,
+          handActive: true,
           targetZoom: frame.zoom,
           targetExplode: frame.explode,
-          targetPanX: frame.panX,
-          targetPanY: frame.panY
+          orbitYawOffset: frame.yawOffset,
+          orbitPitchOffset: frame.pitchOffset,
+          targetPanX: 0,
+          targetPanY: 0
         });
       } else {
         sceneApp?.setInputState({
           hasInput: false,
+          handActive: false,
           targetZoom: 1.0,
           targetExplode: 0.0,
           targetPanX: 0,
@@ -465,8 +476,8 @@ onBeforeUnmount(() => {
           </span>
         </div>
         <div class="mt-1.5 flex items-center justify-between text-xs text-slate-400">
-          <span>张合比</span>
-          <span class="font-mono text-emerald-300">{{ handRatio.toFixed(2) }}</span>
+          <span>张合 {{ handRatio.toFixed(2) }}</span>
+          <span class="font-mono text-sky-300">{{ handAngleDeg }}°</span>
         </div>
       </template>
     </div>
