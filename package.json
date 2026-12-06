@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.9.1",
   "description": "Interactive WebGL particle tree with MediaPipe hand gestures, audio reactivity, and multi-theme bloom.",
   "scripts": {
     "dev": "vite",
