@@ -112,6 +112,16 @@ export function themeToCustomPalette(theme: TreeTheme): CustomPaletteInput {
   };
 }
 
+function mixHexTowardWhite(hexNum: number, amount: number): number {
+  const r = (hexNum >> 16) & 0xff;
+  const g = (hexNum >> 8) & 0xff;
+  const b = hexNum & 0xff;
+  const nr = Math.round(r + (255 - r) * amount);
+  const ng = Math.round(g + (255 - g) * amount);
+  const nb = Math.round(b + (255 - b) * amount);
+  return (nr << 16) | (ng << 8) | nb;
+}
+
 export function buildCustomTheme(input: CustomPaletteInput): TreeTheme {
   const leaf = parseHexColor(input.leafHex, 0x7bc6ff);
   const orn = parseHexColor(input.ornamentHex, 0xff4b81);
@@ -144,15 +154,16 @@ export function buildCustomTheme(input: CustomPaletteInput): TreeTheme {
     ],
     trunkColor: core,
     coreLightColor: core,
-    snowColor: shiftHexColor(leaf, 0, 0.24),
+    // Keep snow crisp ivory/silver tinted softly from the beacon, never saturated leaf green
+    snowColor: mixHexTowardWhite(beacon, 0.72),
     beaconColors: [
       shiftHexColor(beacon, 0, 0.12),
       beacon,
       shiftHexColor(beacon, -0.02, -0.08)
     ],
-    bloomStrength: 0.42 * haze,
-    bloomRadius: 0.56,
-    bloomThreshold: Math.max(0.24, 0.48 - (haze - 1) * 0.14)
+    bloomStrength: 0.56 * haze,
+    bloomRadius: 0.58,
+    bloomThreshold: Math.max(0.22, 0.38 - (haze - 1) * 0.12)
   };
 }
 
@@ -171,9 +182,9 @@ export const TREE_THEMES: Record<Exclude<ThemeId, 'custom'>, TreeTheme> = {
     coreLightColor: 0x38bdf8,
     snowColor: 0xcfe2f5,
     beaconColors: [0xfff7d1, 0xffe7a3, 0xffcf6f],
-    bloomStrength: 0.42,
-    bloomRadius: 0.52,
-    bloomThreshold: 0.45
+    bloomStrength: 0.54,
+    bloomRadius: 0.56,
+    bloomThreshold: 0.38
   },
   gold: {
     id: 'gold',
@@ -189,9 +200,9 @@ export const TREE_THEMES: Record<Exclude<ThemeId, 'custom'>, TreeTheme> = {
     coreLightColor: 0xfbbf24,
     snowColor: 0xfef3c7,
     beaconColors: [0xfffbeb, 0xfde68a, 0xf59e0b],
-    bloomStrength: 0.44,
-    bloomRadius: 0.54,
-    bloomThreshold: 0.44
+    bloomStrength: 0.58,
+    bloomRadius: 0.58,
+    bloomThreshold: 0.36
   },
   aurora: {
     id: 'aurora',
@@ -207,9 +218,9 @@ export const TREE_THEMES: Record<Exclude<ThemeId, 'custom'>, TreeTheme> = {
     coreLightColor: 0xe879f9,
     snowColor: 0xe0e7ff,
     beaconColors: [0xfaf5ff, 0xe9d5ff, 0x67e8f9],
-    bloomStrength: 0.44,
-    bloomRadius: 0.54,
-    bloomThreshold: 0.44
+    bloomStrength: 0.56,
+    bloomRadius: 0.58,
+    bloomThreshold: 0.36
   },
   sakura: {
     id: 'sakura',
@@ -225,9 +236,9 @@ export const TREE_THEMES: Record<Exclude<ThemeId, 'custom'>, TreeTheme> = {
     coreLightColor: 0xf472b6,
     snowColor: 0xfff1f2,
     beaconColors: [0xfff1f2, 0xfef08a, 0xf9a8d4],
-    bloomStrength: 0.42,
-    bloomRadius: 0.52,
-    bloomThreshold: 0.45
+    bloomStrength: 0.54,
+    bloomRadius: 0.56,
+    bloomThreshold: 0.38
   }
 };
 

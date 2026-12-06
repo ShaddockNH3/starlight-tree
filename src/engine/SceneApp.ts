@@ -179,6 +179,7 @@ export class SceneApp {
       density
     );
     this.ornamentsLayer = new OrnamentsLayer(this.currentTheme);
+    this.setHaze(1.0);
 
     this.beaconGroup.position.set(
       0,
@@ -235,7 +236,8 @@ export class SceneApp {
   }
 
   setHaze(haze: number): void {
-    const boost = Math.max(0.65, Math.min(1.45, haze));
+    const boost = 1.38 * Math.max(0.55, Math.min(1.45, haze));
+    this.currentGlowBoost = boost;
     for (const layer of [
       this.canopyLayer,
       this.trunkLayer,
@@ -263,8 +265,11 @@ export class SceneApp {
       this.currentText,
       this.densityScale
     );
+    this.beaconLayer.material.uniforms.uGlowBoost.value = this.currentGlowBoost;
     this.beaconGroup.add(this.beaconLayer.points);
   }
+
+  private currentGlowBoost = 1.38;
 
   setAutoRotate(enabled: boolean): void {
     this.autoRotate = enabled;
