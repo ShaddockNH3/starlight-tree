@@ -32,9 +32,13 @@ function createGeometryWithAttributes(
   return geom;
 }
 
-export function createCanopyLayer(theme: TreeTheme, pixelRatio: number): ParticleLayer {
+export function createCanopyLayer(
+  theme: TreeTheme,
+  pixelRatio: number,
+  densityScale = 1
+): ParticleLayer {
   const cfg = SCENE_CONFIG.tree;
-  const n = cfg.canopyCount;
+  const n = Math.max(2000, Math.round(cfg.canopyCount * densityScale));
 
   const pos = new Float32Array(n * 3);
   const col = new Float32Array(n * 3);
@@ -195,8 +199,12 @@ export function createTrunkLayer(theme: TreeTheme, pixelRatio: number): Particle
   };
 }
 
-export function createGroundSnowLayer(theme: TreeTheme, pixelRatio: number): ParticleLayer {
-  const n = SCENE_CONFIG.tree.groundSnowCount;
+export function createGroundSnowLayer(
+  theme: TreeTheme,
+  pixelRatio: number,
+  densityScale = 1
+): ParticleLayer {
+  const n = Math.max(1200, Math.round(SCENE_CONFIG.tree.groundSnowCount * densityScale));
   const pos = new Float32Array(n * 3);
   const col = new Float32Array(n * 3);
   const dir = new Float32Array(n * 3);
@@ -270,8 +278,12 @@ export function createGroundSnowLayer(theme: TreeTheme, pixelRatio: number): Par
   };
 }
 
-export function createAmbientSnowLayer(theme: TreeTheme, pixelRatio: number): ParticleLayer {
-  const n = SCENE_CONFIG.tree.ambientSnowCount;
+export function createAmbientSnowLayer(
+  theme: TreeTheme,
+  pixelRatio: number,
+  densityScale = 1
+): ParticleLayer {
+  const n = Math.max(400, Math.round(SCENE_CONFIG.tree.ambientSnowCount * densityScale));
   const pos = new Float32Array(n * 3);
   const col = new Float32Array(n * 3);
   const dir = new Float32Array(n * 3);
@@ -346,11 +358,12 @@ export function createAmbientSnowLayer(theme: TreeTheme, pixelRatio: number): Pa
 export function createBeaconLayer(
   shape: BeaconShape,
   theme: TreeTheme,
-  pixelRatio: number
+  pixelRatio: number,
+  customText = '2026'
 ): ParticleLayer {
   const cfg = SCENE_CONFIG.tree;
   const n = cfg.beaconCount;
-  const sampled = sampleShapeMask(shape, n, 256);
+  const sampled = sampleShapeMask(shape, n, customText);
 
   const pos = new Float32Array(n * 3);
   const col = new Float32Array(n * 3);
@@ -361,11 +374,14 @@ export function createBeaconLayer(
   const tmpDir = new THREE.Vector3();
   const tmpColor = new THREE.Color();
 
+  const scaleX = shape === 'text' ? cfg.beaconRadius * 1.75 : cfg.beaconRadius;
+  const scaleY = shape === 'text' ? cfg.beaconRadius * 0.65 : cfg.beaconRadius;
+
   for (let i = 0; i < n; i++) {
     const p = sampled[i];
     // Centered at (0, 0, 0) in local beaconGroup space for accurate billboard lookAt & scale pivot
-    const x = p.x * cfg.beaconRadius;
-    const y = p.y * cfg.beaconRadius;
+    const x = p.x * scaleX;
+    const y = p.y * scaleY;
     const z = (Math.random() - 0.5) * 0.08;
 
     const i3 = i * 3;

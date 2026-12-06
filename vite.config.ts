@@ -57,6 +57,18 @@ export default defineConfig({
   plugins: [vue(), tailwindcss(), mediapipeWasmPlugin()],
   build: {
     target: 'es2022',
-    chunkSizeWarningLimit: 900
+    chunkSizeWarningLimit: 700,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three')) return 'three-vendor';
+          if (id.includes('node_modules/@mediapipe/tasks-vision')) return 'mediapipe-vendor';
+          if (id.includes('node_modules/vue') || id.includes('node_modules/lucide-vue-next')) {
+            return 'ui-vendor';
+          }
+          return undefined;
+        }
+      }
+    }
   }
 });

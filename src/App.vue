@@ -3,42 +3,69 @@ import {
   Camera,
   CameraOff,
   ChevronDown,
+  Crosshair,
   Github,
   Heart,
   HelpCircle,
   Mic,
   MicOff,
+  Music,
   RotateCcw,
   RotateCw,
   Snowflake,
   Sparkles,
   Square,
   Star,
+  Type,
   Video,
   X
 } from 'lucide-vue-next';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import DockPopovers from './components/DockPopovers.vue';
 import OnboardingCard from './components/OnboardingCard.vue';
 import ThemePopover from './components/ThemePopover.vue';
 import { TREE_THEMES, type BeaconShape, type ThemeId } from './config/themes';
 import { SceneApp } from './engine/SceneApp';
-import { AudioReactive } from './input/AudioReactive';
-import { HandTracker } from './input/HandTracker';
+import { AudioReactive, type AudioSourceMode } from './input/AudioReactive';
+import type { HandTracker } from './input/HandTracker';
 import { PointerController } from './input/PointerController';
 import { CanvasRecorder } from './utils/canvasRecorder';
 
 const ONBOARDING_STORAGE_KEY = 'starlight-tree-onboarded-v1';
 
+function readInitialParams(): { theme: ThemeId; shape: BeaconShape; text: string } {
+  const params = new URLSearchParams(window.location.search);
+  const rawTheme = params.get('theme') as ThemeId | null;
+  const rawShape = params.get('shape') as BeaconShape | null;
+  const rawText = params.get('text');
+
+  const theme: ThemeId = rawTheme && rawTheme in TREE_THEMES ? rawTheme : 'ice';
+  const validShapes: BeaconShape[] = ['star', 'heart', 'snow', 'text'];
+  const shape: BeaconShape = rawShape && validShapes.includes(rawShape) ? rawShape : 'star';
+  const text = rawText ? rawText.trim().slice(0, 14) || '2026' : '2026';
+
+  return { theme, shape, text };
+}
+
+const initialParams = readInitialParams();
+
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const videoRef = ref<HTMLVideoElement | null>(null);
 const pipCanvasRef = ref<HTMLCanvasElement | null>(null);
 const themeBtnRef = ref<HTMLButtonElement | null>(null);
+const textBtnRef = ref<HTMLButtonElement | null>(null);
+const audioBtnRef = ref<HTMLButtonElement | null>(null);
 
-const currentTheme = ref<ThemeId>('ice');
-const currentShape = ref<BeaconShape>('star');
+const currentTheme = ref<ThemeId>(initialParams.theme);
+const currentShape = ref<BeaconShape>(initialParams.shape);
+const customText = ref(initialParams.text);
 const showOnboarding = ref(false);
+
 const themeMenuOpen = ref(false);
+const textMenuOpen = ref(false);
+const audioMenuOpen = ref(false);
 const themeAnchorRect = ref<{ left: number; bottom: number } | null>(null);
+const dockAnchorRect = ref<{ left: number; bottom: number } | null>(null);
 
 const cameraState = ref<'off' | 'loading' | 'active' | 'error'>('off');
 const handDetected = ref(false);
@@ -46,7 +73,9 @@ const handCount = ref(0);
 const handRatio = ref(0);
 const handAngleDeg = ref(0);
 const explodePct = ref(0);
-const audioActive = ref(false);
+
+const audioMode = ref<AudioSourceMode>('none');
+const audioTrackName = ref('');
 const autoRotate = ref(true);
 const recording = ref(false);
 const noticeMessage = ref<string | null>(null);
@@ -62,6 +91,7 @@ const recorder = new CanvasRecorder();
 
 const canRecord = CanvasRecorder.isSupported();
 const activeThemeMeta = computed(() => TREE_THEMES[currentTheme.value]);
+const audioActive = computed(() => audioMode.value !== 'none');
 
 const statusDotClass = computed(() => {
   if (cameraState.value === 'active') {
@@ -79,10 +109,23 @@ const statusLabel = computed(() => {
     const modeText = handCount.value >= 2 ? '双手锁定' : '手掌锁定';
     return `${modeText} · 绽放 ${explodePct.value}%`;
   }
-  if (audioActive.value) return '音乐律动中 · 支持拖拽缩放';
+  if (audioMode.value === 'file') return `音乐律动中 · ${audioTrackName.value || '本地音频'}`;
+  if (audioMode.value === 'mic') return '收音律动中 · 支持拖拽缩放';
   if (cameraState.value === 'error') return '触控 / 鼠标交互模式';
   return '待机呼吸 · 可拖拽缩放';
 });
+
+function syncUrlParams() {
+  const url = new URL(window.location.href);
+  url.searchParams.set('theme', currentTheme.value);
+  url.searchParams.set('shape', currentShape.value);
+  if (currentShape.value === 'text') {
+    url.searchParams.set('text', customText.value);
+  } else {
+    url.searchParams.delete('text');
+  }
+  window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+}
 
 function clearNotice() {
   if (noticeTimer !== null) {
@@ -106,168 +149,25 @@ function showNotice(msg: string, autoClearMs = 0) {
   }
 }
 
+function closeAllPopovers() {
+  themeMenuOpen.value = false;
+  textMenuOpen.value = false;
+  audioMenuOpen.value = false;
+}
+
 function dismissOnboarding() {
   showOnboarding.value = false;
   try {
     localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
   } catch {
-    // Ignore storage quota / private mode restrictions
+    // Ignore storage restrictions
   }
 }
 
-async function enableCamera() {
-  dismissOnboarding();
-  if (!videoRef.value || !handTracker) return;
-
-  cameraState.value = 'loading';
-  noticeMessage.value = null;
-
-  const ok = await handTracker.start(videoRef.value);
-  if (ok) {
-    cameraState.value = 'active';
-    await nextTick();
-    if (pipCanvasRef.value) {
-      handTracker.setPreviewCanvas(pipCanvasRef.value);
-    }
-  }
-}
-
-function disableCamera() {
-  handTracker?.stop();
-  cameraState.value = 'off';
-  handDetected.value = false;
-  handCount.value = 0;
-  handAngleDeg.value = 0;
-  sceneApp?.setInputState({
-    hasInput: false,
-    handActive: false,
-    handYaw: 0,
-    handPitch: 0,
-    targetPanX: 0,
-    targetPanY: 0,
-    targetZoom: 1,
-    targetExplode: 0
-  });
-}
-
-function toggleCamera() {
-  if (cameraState.value === 'active' || cameraState.value === 'loading') {
-    disableCamera();
-  } else {
-    void enableCamera();
-  }
-}
-
-async function toggleAudio() {
-  if (!audioReactive) return;
-  if (audioActive.value) {
-    audioReactive.stop();
-    audioActive.value = false;
-    sceneApp?.setInputState({ audioLevel: 0 });
-    return;
-  }
-
-  const ok = await audioReactive.start();
-  audioActive.value = ok;
-}
-
-function toggleRecording() {
-  if (!sceneApp) return;
-  if (recording.value) {
-    recorder.stop();
-    recording.value = false;
-    showNotice('录制已结束，正在导出 WebM 视频', 2500);
-    return;
-  }
-  const started = recorder.start(sceneApp.getCanvas(), () => {
-    recording.value = false;
-    if (noticeMessage.value?.startsWith('正在录制')) {
-      clearNotice();
-    }
-  });
-  if (started) {
-    recording.value = true;
-    showNotice('正在录制 WebM 视频，再次点击顶部录制按钮即可保存下载');
-  } else {
-    showNotice('当前浏览器暂不支持画布视频录制', 3500);
-  }
-}
-
-function selectTheme(id: ThemeId) {
-  currentTheme.value = id;
-  themeMenuOpen.value = false;
-  sceneApp?.setTheme(id);
-}
-
-function selectShape(shape: BeaconShape) {
-  currentShape.value = shape;
-  sceneApp?.setBeaconShape(shape);
-}
-
-function toggleThemeMenu() {
-  if (!themeBtnRef.value) return;
-  const rect = themeBtnRef.value.getBoundingClientRect();
-  themeAnchorRect.value = {
-    left: rect.left,
-    bottom: window.innerHeight - rect.top + 10
-  };
-  themeMenuOpen.value = !themeMenuOpen.value;
-}
-
-function toggleAutoRotate() {
-  autoRotate.value = !autoRotate.value;
-  sceneApp?.setAutoRotate(autoRotate.value);
-}
-
-function resetView() {
-  pointerController?.reset();
-  if (cameraState.value !== 'active') {
-    sceneApp?.setInputState({
-      hasInput: false,
-      targetZoom: 1,
-      targetExplode: 0,
-      targetPanX: 0,
-      targetPanY: 0,
-      orbitYawOffset: 0,
-      orbitPitchOffset: 0
-    });
-  }
-}
-
-onMounted(() => {
-  const canvas = canvasRef.value;
-  if (!canvas) return;
-
-  try {
-    sceneApp = new SceneApp(
-      canvas,
-      currentTheme.value,
-      currentShape.value,
-      (telemetry) => {
-        explodePct.value = telemetry.explodePct;
-      }
-    );
-  } catch (err) {
-    console.error('WebGL initialization failed:', err);
-    webglError.value = '当前设备或浏览器未开启 WebGL，无法渲染星光粒子场景。';
-    return;
-  }
-
-  pointerController = new PointerController(canvas, (p) => {
-    if (cameraState.value === 'active' && handDetected.value) return;
-    sceneApp?.setInputState({
-      hasInput: p.active,
-      handActive: false,
-      targetZoom: p.zoom,
-      targetExplode: p.explode,
-      orbitYawOffset: p.yawOffset,
-      orbitPitchOffset: p.pitchOffset,
-      targetPanX: 0,
-      targetPanY: 0
-    });
-  });
-
-  handTracker = new HandTracker({
+async function ensureHandTracker(): Promise<HandTracker> {
+  if (handTracker) return handTracker;
+  const { HandTracker: LazyHandTracker } = await import('./input/HandTracker');
+  handTracker = new LazyHandTracker({
     onStatus(status, message) {
       if (status === 'error') {
         cameraState.value = 'error';
@@ -307,16 +207,253 @@ onMounted(() => {
       }
     }
   });
+  return handTracker;
+}
+
+async function enableCamera() {
+  dismissOnboarding();
+  if (!videoRef.value) return;
+
+  cameraState.value = 'loading';
+  noticeMessage.value = null;
+
+  try {
+    const tracker = await ensureHandTracker();
+    const ok = await tracker.start(videoRef.value);
+    if (ok) {
+      cameraState.value = 'active';
+      await nextTick();
+      if (pipCanvasRef.value) {
+        tracker.setPreviewCanvas(pipCanvasRef.value);
+      }
+    }
+  } catch (err) {
+    console.warn('Failed to load HandTracker:', err);
+    cameraState.value = 'error';
+    showNotice('手势模块加载失败，已切换为触控 / 鼠标交互');
+  }
+}
+
+function disableCamera() {
+  handTracker?.stop();
+  cameraState.value = 'off';
+  handDetected.value = false;
+  handCount.value = 0;
+  handAngleDeg.value = 0;
+  sceneApp?.setInputState({
+    hasInput: false,
+    handActive: false,
+    handYaw: 0,
+    handPitch: 0,
+    targetPanX: 0,
+    targetPanY: 0,
+    targetZoom: 1,
+    targetExplode: 0
+  });
+}
+
+function recenterHandPose() {
+  handTracker?.recenter();
+  showNotice('已将当前手掌姿态设为中心零点', 2000);
+}
+
+function toggleCamera() {
+  closeAllPopovers();
+  if (cameraState.value === 'active' || cameraState.value === 'loading') {
+    disableCamera();
+  } else {
+    void enableCamera();
+  }
+}
+
+function toggleAudioMenu() {
+  if (!audioBtnRef.value) return;
+  const wasOpen = audioMenuOpen.value;
+  closeAllPopovers();
+  if (!wasOpen) {
+    const rect = audioBtnRef.value.getBoundingClientRect();
+    dockAnchorRect.value = { left: rect.left, bottom: window.innerHeight - rect.top + 10 };
+    audioMenuOpen.value = true;
+  }
+}
+
+async function handleStartMic() {
+  closeAllPopovers();
+  if (!audioReactive) return;
+  await audioReactive.startMic();
+}
+
+async function handlePickAudioFile(file: File) {
+  closeAllPopovers();
+  if (!audioReactive) return;
+  await audioReactive.startFile(file);
+}
+
+function handleStopAudio() {
+  closeAllPopovers();
+  audioReactive?.stop();
+}
+
+function toggleRecording() {
+  if (!sceneApp) return;
+  if (recording.value) {
+    recorder.stop();
+    recording.value = false;
+    showNotice('录制已结束，正在导出 WebM 视频', 2500);
+    return;
+  }
+  const started = recorder.start(sceneApp.getCanvas(), () => {
+    recording.value = false;
+    if (noticeMessage.value?.startsWith('正在录制')) {
+      clearNotice();
+    }
+  });
+  if (started) {
+    recording.value = true;
+    showNotice('正在录制 WebM 视频，再次点击顶部录制按钮即可保存下载');
+  } else {
+    showNotice('当前浏览器暂不支持画布视频录制', 3500);
+  }
+}
+
+function selectTheme(id: ThemeId) {
+  currentTheme.value = id;
+  themeMenuOpen.value = false;
+  sceneApp?.setTheme(id);
+  syncUrlParams();
+}
+
+async function copyShareLink() {
+  syncUrlParams();
+  closeAllPopovers();
+  try {
+    await navigator.clipboard.writeText(window.location.href);
+    showNotice('已复制当前搭配链接，发给朋友即可打开同款星光树', 2600);
+  } catch {
+    showNotice(`当前链接：${window.location.href}`, 4000);
+  }
+}
+
+function selectShape(shape: BeaconShape) {
+  currentShape.value = shape;
+  if (shape === 'text') {
+    if (textBtnRef.value) {
+      const rect = textBtnRef.value.getBoundingClientRect();
+      dockAnchorRect.value = { left: rect.left, bottom: window.innerHeight - rect.top + 10 };
+    }
+    const wasTextOpen = textMenuOpen.value;
+    closeAllPopovers();
+    textMenuOpen.value = !wasTextOpen;
+    sceneApp?.setBeaconShape('text', customText.value);
+  } else {
+    closeAllPopovers();
+    sceneApp?.setBeaconShape(shape);
+  }
+  syncUrlParams();
+}
+
+function applyCustomText(nextText: string) {
+  customText.value = nextText;
+  currentShape.value = 'text';
+  textMenuOpen.value = false;
+  sceneApp?.setBeaconShape('text', nextText);
+  syncUrlParams();
+}
+
+function toggleThemeMenu() {
+  if (!themeBtnRef.value) return;
+  const wasOpen = themeMenuOpen.value;
+  closeAllPopovers();
+  if (!wasOpen) {
+    const rect = themeBtnRef.value.getBoundingClientRect();
+    themeAnchorRect.value = {
+      left: rect.left,
+      bottom: window.innerHeight - rect.top + 10
+    };
+    themeMenuOpen.value = true;
+  }
+}
+
+function toggleAutoRotate() {
+  autoRotate.value = !autoRotate.value;
+  sceneApp?.setAutoRotate(autoRotate.value);
+}
+
+function resetView() {
+  pointerController?.reset();
+  if (cameraState.value !== 'active') {
+    sceneApp?.setInputState({
+      hasInput: false,
+      handActive: false,
+      targetZoom: 1,
+      targetExplode: 0,
+      targetPanX: 0,
+      targetPanY: 0,
+      handYaw: 0,
+      handPitch: 0,
+      orbitYawOffset: 0,
+      orbitPitchOffset: 0
+    });
+  }
+}
+
+function handleVisibilityChange() {
+  const hidden = document.hidden;
+  sceneApp?.setPaused(hidden);
+  handTracker?.setPaused(hidden);
+  audioReactive?.setPaused(hidden);
+}
+
+onMounted(() => {
+  const canvas = canvasRef.value;
+  if (!canvas) return;
+
+  try {
+    sceneApp = new SceneApp(
+      canvas,
+      currentTheme.value,
+      currentShape.value,
+      customText.value,
+      (telemetry) => {
+        explodePct.value = telemetry.explodePct;
+      }
+    );
+  } catch (err) {
+    console.error('WebGL initialization failed:', err);
+    webglError.value = '当前设备或浏览器未开启 WebGL，无法渲染星光粒子场景。';
+    return;
+  }
+
+  pointerController = new PointerController(canvas, (p) => {
+    if (cameraState.value === 'active' && handDetected.value) return;
+    sceneApp?.setInputState({
+      hasInput: p.active,
+      handActive: false,
+      targetZoom: p.zoom,
+      targetExplode: p.explode,
+      orbitYawOffset: p.yawOffset,
+      orbitPitchOffset: p.pitchOffset,
+      targetPanX: 0,
+      targetPanY: 0
+    });
+  });
 
   audioReactive = new AudioReactive({
     onLevel(level) {
       sceneApp?.setInputState({ audioLevel: level });
     },
+    onModeChange(mode, trackName) {
+      audioMode.value = mode;
+      audioTrackName.value = trackName ?? '';
+    },
     onError(message) {
-      audioActive.value = false;
-      showNotice(message);
+      audioMode.value = 'none';
+      audioTrackName.value = '';
+      showNotice(message, 4000);
     }
   });
+
+  document.addEventListener('visibilitychange', handleVisibilityChange);
 
   try {
     showOnboarding.value = localStorage.getItem(ONBOARDING_STORAGE_KEY) !== '1';
@@ -326,6 +463,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
   if (noticeTimer !== null) window.clearTimeout(noticeTimer);
   recorder.stop();
   audioReactive?.stop();
@@ -363,7 +501,7 @@ onBeforeUnmount(() => {
           <span>Starlight Tree</span>
         </div>
 
-        <div class="hud-glass px-2.5 py-1.5 rounded-full text-xs text-slate-200 flex items-center gap-1.5 min-w-0 max-w-[200px] sm:max-w-xs">
+        <div class="hud-glass px-2.5 py-1.5 rounded-full text-xs text-slate-200 flex items-center gap-1.5 min-w-0 max-w-[165px] sm:max-w-xs">
           <span class="w-2 h-2 rounded-full shrink-0" :class="statusDotClass" />
           <span class="truncate">{{ statusLabel }}</span>
         </div>
@@ -416,7 +554,7 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <!-- 状态提示条（拒权 / 模型加载失败 / 录制提示） -->
+    <!-- 状态提示条 -->
     <Transition
       enter-active-class="transition duration-200 ease-out"
       enter-from-class="opacity-0 -translate-y-2"
@@ -453,17 +591,29 @@ onBeforeUnmount(() => {
     <div
       v-if="cameraState === 'active'"
       class="fixed right-3 bottom-18 sm:right-4 sm:bottom-20 z-20 hud-glass rounded-2xl p-2 text-xs text-slate-200 transition-all"
-      :class="pipCollapsed ? 'w-auto' : 'w-34 sm:w-40'"
+      :class="pipCollapsed ? 'w-auto' : 'w-36 sm:w-44'"
     >
       <div class="flex items-center justify-between gap-2">
         <span class="font-medium text-slate-200">手势视野</span>
-        <button
-          type="button"
-          class="text-slate-400 hover:text-white cursor-pointer"
-          @click="pipCollapsed = !pipCollapsed"
-        >
-          {{ pipCollapsed ? '展开' : '收起' }}
-        </button>
+        <div class="flex items-center gap-1.5">
+          <button
+            v-if="!pipCollapsed && handDetected"
+            type="button"
+            title="将当前手姿设为零点"
+            class="text-sky-300 hover:text-sky-200 cursor-pointer flex items-center gap-0.5"
+            @click="recenterHandPose"
+          >
+            <Crosshair class="w-3 h-3" />
+            <span>归零</span>
+          </button>
+          <button
+            type="button"
+            class="text-slate-400 hover:text-white cursor-pointer"
+            @click="pipCollapsed = !pipCollapsed"
+          >
+            {{ pipCollapsed ? '展开' : '收起' }}
+          </button>
+        </div>
       </div>
 
       <template v-if="!pipCollapsed">
@@ -484,13 +634,13 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- 4. 底部控制坞 -->
-    <footer class="fixed bottom-3 inset-x-0 z-20 px-2.5 sm:px-3 flex justify-center pointer-events-none">
-      <div class="hud-glass rounded-2xl px-1.5 py-1.5 sm:px-2 flex items-center gap-1 sm:gap-2 max-w-full overflow-x-auto no-scrollbar pointer-events-auto">
+    <footer class="fixed bottom-3 inset-x-0 z-20 px-2 sm:px-3 flex justify-center pointer-events-none">
+      <div class="hud-glass rounded-2xl px-1.5 py-1.5 sm:px-2 flex items-center gap-0.5 sm:gap-1.5 max-w-full overflow-x-auto no-scrollbar pointer-events-auto">
         <!-- 主题选择（自定义 Popover） -->
         <button
           ref="themeBtnRef"
           type="button"
-          class="hud-chip hover:bg-white/15 text-white text-xs px-2 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
+          class="hud-chip hover:bg-white/15 text-white text-xs px-2 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 sm:gap-1.5 transition cursor-pointer shrink-0 whitespace-nowrap"
           @click.stop="toggleThemeMenu"
         >
           <span
@@ -503,13 +653,13 @@ onBeforeUnmount(() => {
 
         <div class="w-px h-4 bg-white/15 shrink-0" />
 
-        <!-- 顶部信标切换 -->
+        <!-- 顶部信标切换：星 / 心 / 雪 / 字 -->
         <div class="inline-flex items-center gap-0.5 sm:gap-1 shrink-0" role="group" aria-label="顶部图形">
           <button
             type="button"
             title="五角星"
             aria-label="五角星"
-            class="text-xs px-2 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+            class="text-xs px-1.5 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
             :class="
               currentShape === 'star'
                 ? 'bg-white/20 text-white font-semibold'
@@ -524,7 +674,7 @@ onBeforeUnmount(() => {
             type="button"
             title="爱心"
             aria-label="爱心"
-            class="text-xs px-2 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+            class="text-xs px-1.5 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
             :class="
               currentShape === 'heart'
                 ? 'bg-white/20 text-white font-semibold'
@@ -539,7 +689,7 @@ onBeforeUnmount(() => {
             type="button"
             title="雪花"
             aria-label="雪花"
-            class="text-xs px-2 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+            class="text-xs px-1.5 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
             :class="
               currentShape === 'snow'
                 ? 'bg-white/20 text-white font-semibold'
@@ -550,16 +700,32 @@ onBeforeUnmount(() => {
             <Snowflake class="w-3.5 h-3.5" />
             <span class="hidden sm:inline">雪</span>
           </button>
+          <button
+            ref="textBtnRef"
+            type="button"
+            title="自定义文字"
+            aria-label="自定义文字"
+            class="text-xs px-1.5 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+            :class="
+              currentShape === 'text'
+                ? 'bg-white/20 text-white font-semibold'
+                : 'text-slate-300 hover:bg-white/10'
+            "
+            @click.stop="selectShape('text')"
+          >
+            <Type class="w-3.5 h-3.5" />
+            <span class="hidden sm:inline">字</span>
+          </button>
         </div>
 
         <div class="w-px h-4 bg-white/15 shrink-0" />
 
-        <!-- 手势、自转 & 音乐律动 -->
+        <!-- 自转、手势 & 音乐律动 -->
         <button
           type="button"
           :title="autoRotate ? '暂停自动旋转' : '开启自动旋转'"
           :aria-label="autoRotate ? '暂停自动旋转' : '开启自动旋转'"
-          class="text-xs px-2 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
+          class="text-xs px-1.5 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
           :class="
             autoRotate
               ? 'bg-sky-400/20 text-sky-200 border border-sky-400/30 font-semibold'
@@ -575,7 +741,7 @@ onBeforeUnmount(() => {
           type="button"
           :title="cameraState === 'active' ? '关闭手势' : '开启手势'"
           :aria-label="cameraState === 'active' ? '关闭手势' : '开启手势'"
-          class="text-xs px-2 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
+          class="text-xs px-1.5 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
           :class="
             cameraState === 'active'
               ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-400/35 font-semibold'
@@ -589,18 +755,20 @@ onBeforeUnmount(() => {
         </button>
 
         <button
+          ref="audioBtnRef"
           type="button"
-          :title="audioActive ? '关闭律动' : '开启音乐律动'"
-          :aria-label="audioActive ? '关闭律动' : '开启音乐律动'"
-          class="text-xs px-2 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
+          :title="audioActive ? '切换或停止律动' : '音乐 / 收音律动'"
+          :aria-label="audioActive ? '切换或停止律动' : '音乐 / 收音律动'"
+          class="text-xs px-1.5 sm:px-2.5 py-1.5 rounded-xl flex items-center gap-1 transition cursor-pointer shrink-0 whitespace-nowrap"
           :class="
             audioActive
               ? 'bg-amber-400/20 text-amber-200 border border-amber-300/35 font-semibold'
               : 'hud-chip text-slate-100 hover:bg-white/15'
           "
-          @click="toggleAudio"
+          @click.stop="toggleAudioMenu"
         >
-          <MicOff v-if="audioActive" class="w-3.5 h-3.5" />
+          <Music v-if="audioMode === 'file'" class="w-3.5 h-3.5" />
+          <MicOff v-else-if="audioMode === 'mic'" class="w-3.5 h-3.5" />
           <Mic v-else class="w-3.5 h-3.5" />
           <span class="hidden sm:inline">律动</span>
         </button>
@@ -612,7 +780,22 @@ onBeforeUnmount(() => {
       :current-theme="currentTheme"
       :anchor-rect="themeAnchorRect"
       @select="selectTheme"
+      @copy-share="copyShareLink"
       @close="themeMenuOpen = false"
+    />
+
+    <DockPopovers
+      :text-open="textMenuOpen"
+      :audio-open="audioMenuOpen"
+      :anchor-rect="dockAnchorRect"
+      :custom-text="customText"
+      :audio-mode="audioMode"
+      :audio-track-name="audioTrackName"
+      @apply-text="applyCustomText"
+      @start-mic="handleStartMic"
+      @pick-file="handlePickAudioFile"
+      @stop-audio="handleStopAudio"
+      @close="closeAllPopovers"
     />
   </div>
 </template>

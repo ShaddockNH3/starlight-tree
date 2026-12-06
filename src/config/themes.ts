@@ -1,5 +1,5 @@
 export type ThemeId = 'ice' | 'gold' | 'aurora' | 'sakura';
-export type BeaconShape = 'star' | 'heart' | 'snow';
+export type BeaconShape = 'star' | 'heart' | 'snow' | 'text';
 
 export interface TreeTheme {
   id: ThemeId;

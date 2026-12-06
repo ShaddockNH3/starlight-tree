@@ -39,6 +39,14 @@ export interface SceneTelemetry {
   zoom: number;
 }
 
+function getDeviceDensityScale(): number {
+  const narrow = window.innerWidth < 640;
+  const lowCores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency <= 4;
+  if (narrow) return 0.65;
+  if (lowCores) return 0.78;
+  return 1.0;
+}
+
 export class SceneApp {
   private readonly canvas: HTMLCanvasElement;
   private readonly scene: THREE.Scene;
@@ -62,8 +70,12 @@ export class SceneApp {
 
   private currentTheme: TreeTheme;
   private currentShape: BeaconShape;
+  private currentText = '2026';
   private pixelRatio: number;
+  private maxDprCap = 2;
+  private cachedCameraDist: number = SCENE_CONFIG.camera.desktopPos.z;
   private rafId = 0;
+  private paused = false;
 
   private currentZoom = 1.0;
   private currentExplode = 0.0;
@@ -78,6 +90,10 @@ export class SceneApp {
   private spinAngle = 0.0;
   private lastElapsed = 0.0;
   private lastHandActiveTime = -10;
+
+  private fpsSampleStart = 0;
+  private fpsFrames = 0;
+  private downscaledForFps = false;
 
   private inputState: SceneInputState = {
     hasInput: false,
@@ -100,13 +116,15 @@ export class SceneApp {
     canvas: HTMLCanvasElement,
     initialTheme: ThemeId = 'ice',
     initialShape: BeaconShape = 'star',
+    initialText = '2026',
     onTelemetry?: (telemetry: SceneTelemetry) => void
   ) {
     this.canvas = canvas;
     this.currentTheme = TREE_THEMES[initialTheme];
     this.currentShape = initialShape;
+    this.currentText = initialText;
     this.onTelemetry = onTelemetry;
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.maxDprCap);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(this.currentTheme.backgroundHex);
@@ -116,15 +134,16 @@ export class SceneApp {
 
     this.camera = new THREE.PerspectiveCamera(
       SCENE_CONFIG.camera.fov,
-      width / height,
+      width / Math.max(1, height),
       SCENE_CONFIG.camera.near,
       SCENE_CONFIG.camera.far
     );
-    this.updateCameraFraming(width, height, 0, 0);
+    this.recomputeCameraProjection(width, height);
+    this.updateCameraPose(0, 0);
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: false,
       powerPreference: 'high-performance'
     });
     this.renderer.setPixelRatio(this.pixelRatio);
@@ -133,7 +152,6 @@ export class SceneApp {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
 
-    // Lights for metallic ornaments
     const hemi = new THREE.HemisphereLight(0xa0c8ff, 0x101018, 1.1);
     this.scene.add(hemi);
 
@@ -148,12 +166,17 @@ export class SceneApp {
     this.tiltGroup.add(this.treeGroup);
     this.scene.add(this.tiltGroup);
 
-    // Build all layers
-    this.canopyLayer = createCanopyLayer(this.currentTheme, this.pixelRatio);
+    const density = getDeviceDensityScale();
+    this.canopyLayer = createCanopyLayer(this.currentTheme, this.pixelRatio, density);
     this.trunkLayer = createTrunkLayer(this.currentTheme, this.pixelRatio);
-    this.groundSnowLayer = createGroundSnowLayer(this.currentTheme, this.pixelRatio);
-    this.ambientSnowLayer = createAmbientSnowLayer(this.currentTheme, this.pixelRatio);
-    this.beaconLayer = createBeaconLayer(this.currentShape, this.currentTheme, this.pixelRatio);
+    this.groundSnowLayer = createGroundSnowLayer(this.currentTheme, this.pixelRatio, density);
+    this.ambientSnowLayer = createAmbientSnowLayer(this.currentTheme, this.pixelRatio, density);
+    this.beaconLayer = createBeaconLayer(
+      this.currentShape,
+      this.currentTheme,
+      this.pixelRatio,
+      this.currentText
+    );
     this.ornamentsLayer = new OrnamentsLayer(this.currentTheme);
 
     this.beaconGroup.position.set(
@@ -172,11 +195,12 @@ export class SceneApp {
     );
     this.scene.add(this.ambientSnowLayer.points);
 
-    // Post-processing with UnrealBloomPass
+    // Post-processing with half-resolution UnrealBloomPass to keep fill-rate light
     this.composer = new EffectComposer(this.renderer);
+    this.composer.setPixelRatio(this.pixelRatio);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
+      new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
       this.currentTheme.bloomStrength,
       this.currentTheme.bloomRadius,
       this.currentTheme.bloomThreshold
@@ -210,12 +234,21 @@ export class SceneApp {
     this.ornamentsLayer.recolor(next);
   }
 
-  setBeaconShape(shape: BeaconShape): void {
-    if (this.currentShape === shape) return;
+  setBeaconShape(shape: BeaconShape, customText?: string): void {
+    const nextText = customText ?? this.currentText;
+    if (this.currentShape === shape && (shape !== 'text' || nextText === this.currentText)) {
+      return;
+    }
     this.currentShape = shape;
+    this.currentText = nextText;
     this.beaconGroup.remove(this.beaconLayer.points);
     this.beaconLayer.dispose();
-    this.beaconLayer = createBeaconLayer(shape, this.currentTheme, this.pixelRatio);
+    this.beaconLayer = createBeaconLayer(
+      shape,
+      this.currentTheme,
+      this.pixelRatio,
+      this.currentText
+    );
     this.beaconGroup.add(this.beaconLayer.points);
   }
 
@@ -223,38 +256,55 @@ export class SceneApp {
     this.autoRotate = enabled;
   }
 
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      cancelAnimationFrame(this.rafId);
+      this.clock.stop();
+    } else {
+      this.clock.start();
+      this.lastElapsed = this.clock.getElapsedTime();
+      this.fpsSampleStart = performance.now();
+      this.fpsFrames = 0;
+      this.animate();
+    }
+  }
+
   getCanvas(): HTMLCanvasElement {
     return this.canvas;
   }
 
-  private updateCameraFraming(width: number, height: number, yaw: number, pitch: number): void {
+  private recomputeCameraProjection(width: number, height: number): void {
     const aspect = width / Math.max(1, height);
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
 
-    const base = SCENE_CONFIG.camera.desktopPos;
-    // Widen distance gracefully on narrow portrait viewports so full tree + snow ring stay unclipped
-    const radiusDist = aspect < 0.9 ? base.z / Math.max(0.56, aspect * 1.15) : base.z;
-    const clampedDist = Math.min(18.5, radiusDist);
+    const baseZ = SCENE_CONFIG.camera.desktopPos.z;
+    const radiusDist = aspect < 0.9 ? baseZ / Math.max(0.56, aspect * 1.15) : baseZ;
+    this.cachedCameraDist = Math.min(18.5, radiusDist);
+  }
 
-    const x = Math.sin(yaw) * clampedDist;
-    const z = Math.cos(yaw) * clampedDist;
-    const y = THREE.MathUtils.clamp(base.y + pitch * 2.5, 1.4, 7.2);
+  private updateCameraPose(yaw: number, pitch: number): void {
+    const baseY = SCENE_CONFIG.camera.desktopPos.y;
+    const x = Math.sin(yaw) * this.cachedCameraDist;
+    const z = Math.cos(yaw) * this.cachedCameraDist;
+    const y = THREE.MathUtils.clamp(baseY + pitch * 2.5, 1.4, 7.2);
 
     this.camera.position.set(x, y, z);
     this.camera.lookAt(0, SCENE_CONFIG.camera.targetY, 0);
   }
 
-  private handleResize = (): void => {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-
+  private applyPixelRatio(width: number, height: number): void {
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, this.maxDprCap);
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(width, height);
     this.composer.setPixelRatio(this.pixelRatio);
     this.composer.setSize(width, height);
-    this.bloomPass.setSize(width, height);
+    this.bloomPass.setSize(
+      Math.max(1, Math.floor(width / 2)),
+      Math.max(1, Math.floor(height / 2))
+    );
 
     for (const layer of [
       this.canopyLayer,
@@ -265,12 +315,42 @@ export class SceneApp {
     ]) {
       layer.material.uniforms.uPixelRatio.value = this.pixelRatio;
     }
+  }
 
-    this.updateCameraFraming(width, height, this.currentYaw, this.currentPitch);
+  private handleResize = (): void => {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    this.recomputeCameraProjection(width, height);
+    this.applyPixelRatio(width, height);
+    this.updateCameraPose(this.currentYaw, this.currentPitch);
   };
 
+  private monitorPerformance(nowMs: number): void {
+    if (this.downscaledForFps) return;
+    if (this.fpsSampleStart === 0) {
+      this.fpsSampleStart = nowMs;
+      return;
+    }
+    this.fpsFrames++;
+    const elapsed = nowMs - this.fpsSampleStart;
+    if (elapsed >= 2500) {
+      const fps = (this.fpsFrames * 1000) / elapsed;
+      if (fps < 34 && this.pixelRatio > 1.15) {
+        // Step down DPR automatically on GPU-bound devices to keep motion smooth
+        this.downscaledForFps = true;
+        this.maxDprCap = 1.0;
+        this.applyPixelRatio(window.innerWidth, window.innerHeight);
+      }
+      this.fpsSampleStart = nowMs;
+      this.fpsFrames = 0;
+    }
+  }
+
   private animate = (): void => {
+    if (this.paused) return;
     this.rafId = requestAnimationFrame(this.animate);
+    this.monitorPerformance(performance.now());
+
     const t = this.clock.getElapsedTime();
     const dt = Math.min(0.05, Math.max(0, t - this.lastElapsed));
     this.lastElapsed = t;
@@ -310,23 +390,18 @@ export class SceneApp {
     this.currentHandYaw += 0.14 * (goalHandYaw - this.currentHandYaw);
     this.currentHandPitch += 0.14 * (goalHandPitch - this.currentHandPitch);
 
-    // Camera orbit (from mouse/touch drag + subtle idle sway) stays independent of hand pan & wrist tilt
-    const idleYaw = this.autoRotate && !inp.handActive && !handGracePeriod ? Math.sin(t * 0.22) * 0.12 : 0;
+    const idleYaw =
+      this.autoRotate && !inp.handActive && !handGracePeriod ? Math.sin(t * 0.22) * 0.12 : 0;
     this.currentYaw += 0.12 * (idleYaw + inp.orbitYawOffset - this.currentYaw);
     this.currentPitch += 0.12 * (inp.orbitPitchOffset - this.currentPitch);
 
-    this.updateCameraFraming(
-      window.innerWidth,
-      window.innerHeight,
-      this.currentYaw,
-      this.currentPitch
-    );
+    this.updateCameraPose(this.currentYaw, this.currentPitch);
 
     this.tiltGroup.position.set(this.currentPanX, this.currentPanY, 0);
     this.tiltGroup.scale.setScalar(this.currentZoom);
     this.tiltGroup.rotation.x = this.currentHandPitch;
     this.treeGroup.rotation.y = this.spinAngle + this.currentHandYaw;
-    this.tiltGroup.updateMatrixWorld();
+    this.tiltGroup.updateWorldMatrix(false, true);
 
     for (const layer of [
       this.canopyLayer,
@@ -343,7 +418,6 @@ export class SceneApp {
 
     this.ornamentsLayer.update(t, this.currentExplode, this.currentAudio);
 
-    // Billboard beacon faces camera cleanly around its own center
     this.beaconGroup.lookAt(this.camera.position);
     const beaconPulse = 1 + 0.065 * Math.sin(t * 2.4) + this.currentAudio * 0.18;
     this.beaconGroup.scale.setScalar(beaconPulse);

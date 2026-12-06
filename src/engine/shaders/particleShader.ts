@@ -43,7 +43,7 @@ const VERTEX_SHADER = /* glsl */ `
 
     float depthScale = clamp(11.0 / max(2.2, -mvPosition.z), 0.45, 2.2);
     float pulse = 1.0 + uAudio * 0.28 + uExplode * 0.12;
-    gl_PointSize = uBaseSize * aSize * uPixelRatio * depthScale * pulse;
+    gl_PointSize = min(22.0 * uPixelRatio, uBaseSize * aSize * uPixelRatio * depthScale * pulse);
   }
 `;
 

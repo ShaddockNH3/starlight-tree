@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Share2 } from 'lucide-vue-next';
 import { onBeforeUnmount, onMounted } from 'vue';
 import { TREE_THEMES, type ThemeId } from '../config/themes';
 
@@ -10,13 +11,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   select: [theme: ThemeId];
+  copyShare: [];
   close: [];
 }>();
 
 const themes = Object.values(TREE_THEMES);
 
 function getMaxLeft(): number {
-  return typeof window !== 'undefined' ? window.innerWidth - 188 : 120;
+  return typeof window !== 'undefined' ? window.innerWidth - 196 : 120;
 }
 
 function handleKeydown(e: KeyboardEvent) {
@@ -46,7 +48,7 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div
       v-if="open && anchorRect"
-      class="fixed z-50 w-44 hud-glass rounded-2xl p-1.5 shadow-2xl space-y-1 text-xs"
+      class="fixed z-50 w-46 hud-glass rounded-2xl p-1.5 shadow-2xl space-y-1 text-xs"
       :style="{
         left: `${Math.max(12, Math.min(getMaxLeft(), anchorRect.left))}px`,
         bottom: `${anchorRect.bottom}px`
@@ -74,6 +76,17 @@ onBeforeUnmount(() => {
         </span>
         <span v-if="theme.id === currentTheme" class="text-sky-300 text-xs">●</span>
       </button>
+
+      <div class="border-t border-white/10 pt-1">
+        <button
+          type="button"
+          class="w-full px-2.5 py-1.5 rounded-xl flex items-center gap-2 text-sky-200 hover:bg-white/10 transition cursor-pointer"
+          @click="emit('copyShare')"
+        >
+          <Share2 class="w-3.5 h-3.5 shrink-0" />
+          <span>复制当前搭配链接</span>
+        </button>
+      </div>
     </div>
   </Teleport>
 </template>

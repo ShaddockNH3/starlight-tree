@@ -23,8 +23,11 @@ export interface HandTrackerCallbacks {
   onStatus: (status: 'loading' | 'ready' | 'error', message?: string) => void;
 }
 
-const MODEL_URL =
+const REMOTE_MODEL_URL =
   'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+const INFERENCE_INTERVAL_MS = 38; // ~26Hz saves GPU/CPU headroom for 60fps WebGL bloom
+const MODEL_LOAD_TIMEOUT_MS = 12000;
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -35,10 +38,25 @@ function applyDeadzone(value: number, deadzone: number): number {
   return value - Math.sign(value) * deadzone;
 }
 
-/**
- * Estimates wrist yaw (twisting palm left/right) and forward/backward pitch from 3D world landmarks.
- */
-function computeHandOrientation(
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error(`${label}超时`));
+    }, ms);
+    promise.then(
+      (val) => {
+        window.clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        window.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function computeRawOrientation(
   world: Landmark[] | undefined,
   handednessLabel: string | undefined
 ): { yaw: number; pitch: number } {
@@ -57,20 +75,13 @@ function computeHandOrientation(
   const ay = pinkyMcp.y - indexMcp.y;
   const az = pinkyMcp.z - indexMcp.z;
 
-  // Cross product oriented so palm facing camera produces negative Z
   const sign = handednessLabel === 'Left' ? -1 : 1;
   const nx = sign * (ay * uz - az * uy);
   const nz = sign * (ax * uy - ay * ux);
 
-  // Twist wrist left/right around vertical axis
-  const rawYaw = Math.atan2(-nx, Math.max(0.0001, -nz));
-  const yaw = Math.max(-2.8, Math.min(2.8, applyDeadzone(rawYaw, 0.14) * 2.2));
-
-  // Forward/backward palm pitch: fingers leaning toward screen => positive pitch (tree tilts forward)
+  const yaw = Math.atan2(-nx, Math.max(0.0001, -nz));
   const horizLen = Math.hypot(ux, uy) || 0.0001;
-  const rawPitch = Math.atan2(-uz, horizLen);
-  const pitch = Math.max(-0.42, Math.min(0.42, applyDeadzone(rawPitch, 0.12) * 0.78));
-
+  const pitch = Math.atan2(-uz, horizLen);
   return { yaw, pitch };
 }
 
@@ -94,7 +105,6 @@ function drawSkeleton(
   if (landmarksList.length === 0) return;
 
   ctx.save();
-  // Mirror horizontally for natural selfie view
   ctx.translate(width, 0);
   ctx.scale(-1, 1);
 
@@ -130,9 +140,16 @@ export class HandTracker {
   private previewCanvas: HTMLCanvasElement | null = null;
   private rafId = 0;
   private running = false;
+  private paused = false;
   private lastVideoTime = -1;
+  private lastInferTs = 0;
   private smoothYaw = 0;
   private smoothPitch = 0;
+  private lastRawYaw = 0;
+  private lastRawPitch = 0;
+  private neutralYaw = 0;
+  private neutralPitch = 0;
+  private pitchCalibrated = false;
   private callbacks: HandTrackerCallbacks;
 
   constructor(callbacks: HandTrackerCallbacks) {
@@ -141,6 +158,29 @@ export class HandTracker {
 
   setPreviewCanvas(canvas: HTMLCanvasElement | null): void {
     this.previewCanvas = canvas;
+  }
+
+  /**
+   * Sets the user's current resting hand pose as the neutral (0°, 0°) center.
+   */
+  recenter(): void {
+    this.neutralYaw = Math.max(-0.6, Math.min(0.6, this.lastRawYaw));
+    this.neutralPitch = Math.max(-0.5, Math.min(0.5, this.lastRawPitch));
+    this.pitchCalibrated = true;
+    this.smoothYaw = 0;
+    this.smoothPitch = 0;
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (!this.running) return;
+    if (paused) {
+      cancelAnimationFrame(this.rafId);
+    } else {
+      this.lastInferTs = 0;
+      this.loop();
+    }
   }
 
   async start(videoElement: HTMLVideoElement): Promise<boolean> {
@@ -194,18 +234,33 @@ export class HandTracker {
     try {
       if (!this.landmarker) {
         const wasmBase = `${import.meta.env.BASE_URL}mediapipe/wasm`;
-        const vision = await FilesetResolver.forVisionTasks(wasmBase);
+        const vision = await withTimeout(
+          FilesetResolver.forVisionTasks(wasmBase),
+          MODEL_LOAD_TIMEOUT_MS,
+          'WASM 运行时加载'
+        );
         this.landmarker = await this.createLandmarkerWithFallback(vision);
       }
 
       this.running = true;
+      this.paused = false;
       this.lastVideoTime = -1;
+      this.lastInferTs = 0;
+      this.pitchCalibrated = false;
+      this.neutralYaw = 0;
+      this.neutralPitch = 0;
       this.callbacks.onStatus('ready');
       this.loop();
       return true;
     } catch (err) {
       console.warn('HandLandmarker initialization failed:', err);
-      this.callbacks.onStatus('error', '手势模型加载失败（请检查网络），已切换为触控 / 鼠标交互');
+      const isTimeout = err instanceof Error && err.message.includes('超时');
+      this.callbacks.onStatus(
+        'error',
+        isTimeout
+          ? '手势模型加载超时，已自动切换为触控 / 鼠标交互'
+          : '手势模型加载失败，已切换为触控 / 鼠标交互'
+      );
       this.stop();
       return false;
     }
@@ -214,38 +269,45 @@ export class HandTracker {
   private async createLandmarkerWithFallback(
     vision: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>
   ): Promise<HandLandmarker> {
+    const localModelUrl = `${import.meta.env.BASE_URL}mediapipe/hand_landmarker.task`;
+    const candidates = [localModelUrl, REMOTE_MODEL_URL];
     let lastError: unknown;
-    for (const delegate of ['GPU', 'CPU'] as const) {
-      try {
-        return await HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: MODEL_URL,
-            delegate
-          },
-          runningMode: 'VIDEO',
-          numHands: 2,
-          minHandDetectionConfidence: 0.5,
-          minHandPresenceConfidence: 0.5,
-          minTrackingConfidence: 0.5
-        });
-      } catch (err) {
-        lastError = err;
+
+    for (const modelAssetPath of candidates) {
+      for (const delegate of ['GPU', 'CPU'] as const) {
+        try {
+          return await withTimeout(
+            HandLandmarker.createFromOptions(vision, {
+              baseOptions: { modelAssetPath, delegate },
+              runningMode: 'VIDEO',
+              numHands: 2,
+              minHandDetectionConfidence: 0.5,
+              minHandPresenceConfidence: 0.5,
+              minTrackingConfidence: 0.5
+            }),
+            MODEL_LOAD_TIMEOUT_MS,
+            '手势模型加载'
+          );
+        } catch (err) {
+          lastError = err;
+        }
       }
     }
     throw lastError;
   }
 
   private loop = (): void => {
-    if (!this.running || !this.video || !this.landmarker) return;
+    if (!this.running || this.paused || !this.video || !this.landmarker) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const video = this.video;
-    if (video.readyState < 2 || video.currentTime === this.lastVideoTime) {
-      return;
-    }
-    this.lastVideoTime = video.currentTime;
-
     const now = performance.now();
+    if (now - this.lastInferTs < INFERENCE_INTERVAL_MS) return;
+
+    const video = this.video;
+    if (video.readyState < 2 || video.currentTime === this.lastVideoTime) return;
+    this.lastVideoTime = video.currentTime;
+    this.lastInferTs = now;
+
     const result = this.landmarker.detectForVideo(video, now);
     const hands = result.landmarks ?? [];
     const worldHands = result.worldLandmarks ?? [];
@@ -277,12 +339,29 @@ export class HandTracker {
     const g = SCENE_CONFIG.gesture;
 
     const primaryLabel = result.handedness?.[0]?.[0]?.categoryName;
-    const orient = computeHandOrientation(worldHands[0], primaryLabel);
-    this.smoothYaw += 0.22 * (orient.yaw - this.smoothYaw);
-    this.smoothPitch += 0.2 * (orient.pitch - this.smoothPitch);
+    const raw = computeRawOrientation(worldHands[0], primaryLabel);
+    this.lastRawYaw = raw.yaw;
+    this.lastRawPitch = raw.pitch;
+
+    // Auto-capture comfortable resting camera angle on first entry for pitch
+    if (!this.pitchCalibrated) {
+      this.neutralPitch = Math.max(-0.35, Math.min(0.35, raw.pitch));
+      this.pitchCalibrated = true;
+    }
+
+    const yaw = Math.max(
+      -2.8,
+      Math.min(2.8, applyDeadzone(raw.yaw - this.neutralYaw, 0.14) * 2.2)
+    );
+    const pitch = Math.max(
+      -0.42,
+      Math.min(0.42, applyDeadzone(raw.pitch - this.neutralPitch, 0.1) * 0.78)
+    );
+
+    this.smoothYaw += 0.24 * (yaw - this.smoothYaw);
+    this.smoothPitch += 0.22 * (pitch - this.smoothPitch);
 
     if (hands.length >= 2) {
-      // Two-hand mode: midpoint pans position, inter-hand span scales/bursts, primary wrist controls yaw/pitch
       const h1 = hands[0];
       const h2 = hands[1];
       const p1 = h1[9];
@@ -313,7 +392,6 @@ export class HandTracker {
       return;
     }
 
-    // Single-hand mode: palm moves position, pinch scales/bursts, wrist twist rotates yaw, palm lean tilts pitch
     const hand = hands[0];
     const thumb = hand[4];
     const index = hand[8];
@@ -354,6 +432,7 @@ export class HandTracker {
 
   stop(): void {
     this.running = false;
+    this.paused = false;
     cancelAnimationFrame(this.rafId);
     this.stopStreamOnly();
     if (this.previewCanvas) {

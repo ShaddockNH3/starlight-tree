@@ -33,6 +33,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Fetch MediaPipe hand_landmarker model for same-origin serving
+        run: |
+          mkdir -p public/mediapipe
+          curl -fsSL --retry 2 --max-time 30 \
+            https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task \
+            -o public/mediapipe/hand_landmarker.task || rm -f public/mediapipe/hand_landmarker.task
+
       - name: Typecheck & Build
         run: pnpm build
 
